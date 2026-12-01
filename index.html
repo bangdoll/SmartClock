@@ -4,13 +4,13 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport"
-        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+        content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Smart Clock Dashboard</title>
 
     <!-- PWA Fullscreen Mode -->
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black">
     <meta name="apple-mobile-web-app-title" content="Smart Clock">
     <meta name="theme-color" content="#000000">
     <meta name="msapplication-navbutton-color" content="#000000">
@@ -54,89 +54,27 @@
             --text-secondary: rgba(0, 0, 0, 0.6);
         }
 
-        /* Theme Toggle Button (Top-Left) */
-        /* Theme Toggle Button (Top-Left) */
-        .theme-toggle {
-            position: fixed;
-            top: 2rem;
-            left: 2rem;
-            /* Move to Left */
-            right: auto;
-            width: 48px;
-            height: 48px;
-            border-radius: 50%;
-            background: rgba(0, 0, 0, 0.6);
-            /* High contrast background */
-            color: #fff;
-            border: 1px solid rgba(255, 255, 255, 0.5);
-            cursor: pointer;
+        .clock-controls {
+            grid-area: tools;
             display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.5rem;
-            transition: all 0.3s ease;
-            z-index: 20000;
-            /* Extreme Z-Index */
-            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
-            backdrop-filter: blur(8px);
+            align-items: flex-start;
+            gap: 0.5rem;
+            min-height: var(--toolbar-height);
         }
 
-        .theme-toggle:hover {
-            transform: scale(1.1);
-            background: rgba(0, 0, 0, 0.8);
-            border-color: #fff;
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
-        }
-
-        .theme-toggle:active {
-            transform: scale(0.95);
-        }
-
-        /* Style Toggle Button (Secondary, Next to Theme) */
-        .style-toggle {
-            position: fixed;
-            top: 2rem;
-            left: 6rem;
-            /* Next to theme toggle (2rem + 48px + gap) */
-            right: auto;
-            width: 48px;
-            height: 48px;
+        .clock-controls button {
+            display: grid;
+            place-items: center;
+            width: var(--button-size);
+            height: var(--button-size);
             border-radius: 50%;
+            border: 1px solid rgba(255, 255, 255, 0.5);
             background: rgba(0, 0, 0, 0.6);
             color: #fff;
-            border: 1px solid rgba(255, 255, 255, 0.5);
             cursor: pointer;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 1.5rem;
-            transition: all 0.3s ease;
-            z-index: 20000;
+            font-size: 1.25rem;
             box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
             backdrop-filter: blur(8px);
-        }
-
-        .style-toggle:hover {
-            transform: scale(1.1);
-            background: rgba(0, 0, 0, 0.8);
-            border-color: #fff;
-            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
-        }
-
-        .style-toggle:active {
-            transform: scale(0.95);
-        }
-
-        /* ===== DYNAMIC BACKGROUND LAYERS ===== */
-        #bg-layer {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: -1;
-            transition: background 1s ease, opacity 1s ease;
-            pointer-events: none;
         }
 
         /* 晴天 (Clear): 藍色漸層 + 緩慢光暈 */
@@ -154,7 +92,7 @@
             z-index: -1;
             transition: background 1s ease, opacity 1s ease;
             pointer-events: none !important;
-            /* Force pass-through */
+            overflow: hidden;
         }
 
         .bg-clear::after {
@@ -256,23 +194,34 @@
 
         body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-            /* background: var(--bg-primary); Removed to show dynamic bg */
+            --gutter: clamp(0.75rem, 2.4vw, 2rem);
+            --top: max(var(--gutter), env(safe-area-inset-top, 0px));
+            --bottom: max(var(--gutter), env(safe-area-inset-bottom, 0px));
+            --gap: clamp(0.75rem, 2vw, 2rem);
+            --button-size: clamp(44px, 4vw, 48px);
+            --toolbar-height: var(--button-size);
             color: var(--text-primary);
-            height: 100vh;
-            overflow: hidden;
+            min-height: 100vh;
+            min-height: 100dvh;
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 2rem;
-            padding: 2rem;
+            grid-template: "tools tools" auto "clock cards" 1fr /
+                minmax(0, 1.3fr) minmax(0, 1fr);
+            align-items: center;
+            gap: var(--gap);
+            padding: var(--top) max(var(--gutter), env(safe-area-inset-right, 0px))
+                var(--bottom) max(var(--gutter), env(safe-area-inset-left, 0px));
         }
 
         /* ===== LEFT PANEL: CLOCK ===== */
         .clock-panel {
+            grid-area: clock;
+            min-width: 0;
+            container-type: inline-size;
             display: flex;
             flex-direction: column;
             justify-content: center;
             align-items: center;
-            gap: 1.5rem;
+            gap: clamp(0.6rem, 2vw, 1.5rem);
             position: relative;
             z-index: 10;
         }
@@ -289,9 +238,11 @@
         }
 
         .flip-clock {
-            display: flex;
+            width: min(100%, 56rem);
+            display: grid;
+            grid-template-columns: 1fr auto 1fr auto 1fr;
             align-items: center;
-            gap: 0.5rem;
+            gap: clamp(2px, 0.8cqi, 8px);
             cursor: pointer;
             /* Show it is clickable */
             transition: transform 0.1s ease;
@@ -301,33 +252,19 @@
             transform: scale(0.98);
         }
 
-        /* Indicate tap hint */
-        .clock-tooltip {
-            position: absolute;
-            top: -30px;
-            background: rgba(255, 255, 255, 0.2);
-            padding: 4px 8px;
-            border-radius: 4px;
-            font-size: 0.8rem;
-            opacity: 0;
-            transition: opacity 0.3s;
-            pointer-events: none;
-        }
-
-        .clock-panel:hover .clock-tooltip {
-            opacity: 1;
-        }
-
         .flip-unit-container {
-            display: flex;
-            gap: 0.25rem;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: clamp(2px, 0.6cqi, 6px);
+            min-width: 0;
         }
 
         /* ===== DIGIT CARD STYLES ===== */
         .digit-card {
             position: relative;
-            width: 9vw;
-            height: 12vw;
+            width: 100%;
+            aspect-ratio: 3 / 4;
+            container-type: inline-size;
             background: var(--bg-card);
             border-radius: var(--border-radius);
             overflow: hidden;
@@ -359,7 +296,7 @@
 
         .digit {
             font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Roboto Mono', 'Consolas', monospace;
-            font-size: 8vw;
+            font-size: 90cqi;
             font-weight: 600;
             font-variant-numeric: tabular-nums;
             line-height: 1;
@@ -391,7 +328,7 @@
             font-family: 'Inter', -apple-system, sans-serif;
             font-weight: 200;
             /* Thin */
-            font-size: 10vw;
+            font-size: 105cqi;
             /* Larger scale */
             color: var(--text-primary);
             text-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
@@ -446,7 +383,7 @@
         .clock-theme-nixie .digit {
             font-family: 'Inter', sans-serif;
             font-weight: 500;
-            font-size: 8vw;
+            font-size: 90cqi;
             /* Gradient-like glow: yellow core → orange → deep red */
             color: #ffaa33;
             /* Bright amber-yellow core */
@@ -471,7 +408,6 @@
                 0 0 5px #ffaa00,
                 0 0 15px #ff5500,
                 0 0 30px rgba(200, 40, 0, 0.5);
-        }
         }
 
         /* Roll animation (Default Flip) */
@@ -504,10 +440,10 @@
         }
 
         .separator {
-            font-size: 6vw;
+            font-size: clamp(1rem, 7cqi, 4rem);
+            line-height: 1;
             font-weight: 300;
             color: var(--text-secondary);
-            padding: 0 0.25rem;
             align-self: center;
         }
 
@@ -515,12 +451,13 @@
             display: flex;
             justify-content: space-between;
             width: 100%;
-            max-width: 600px;
-            padding: 0 1rem;
+            max-width: 56rem;
+            gap: 0.75rem;
+            align-items: center;
         }
 
         .date-display {
-            font-size: 1.5rem;
+            font-size: clamp(0.95rem, 3.6cqi, 1.5rem);
             font-weight: 400;
             color: var(--text-primary);
         }
@@ -528,8 +465,8 @@
         .weather-widget {
             display: flex;
             align-items: center;
-            gap: 0.5rem;
-            font-size: 1.5rem;
+            gap: 0.4rem;
+            font-size: clamp(1rem, 3.6cqi, 1.5rem);
         }
 
         .weather-icon {
@@ -542,17 +479,19 @@
 
         /* ===== RIGHT PANEL: INFO CARDS ===== */
         .info-panel {
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            overflow: hidden;
-            position: relative;
+            grid-area: cards;
+            min-width: 0;
+            width: 100%;
+            max-width: 48rem;
+            justify-self: center;
+            container-type: inline-size;
         }
 
         .cards-container {
-            display: flex;
-            flex-direction: column;
-            gap: 1rem;
+            border-radius: var(--border-radius);
+            max-height: calc(100dvh - var(--top) - var(--bottom) - var(--toolbar-height) - var(--gap) - 44px);
+            overflow-y: auto;
+            overflow-wrap: anywhere;
         }
 
         .info-card {
@@ -583,7 +522,6 @@
         .card-content {
             position: relative;
             z-index: 1;
-            height: 100%;
             display: flex;
             flex-direction: column;
         }
@@ -762,26 +700,31 @@
         .card-indicators {
             display: flex;
             justify-content: center;
-            gap: 0.5rem;
-            margin-top: 1rem;
         }
 
         .indicator {
+            width: 44px;
+            height: 44px;
+            appearance: none;
+            background: transparent;
+            border: 0;
+            cursor: pointer;
+            display: grid;
+            place-items: center;
+            color: var(--text-primary);
+        }
+
+        .indicator::after {
+            content: "";
             width: 8px;
             height: 8px;
             border-radius: 50%;
-            background: rgba(255, 255, 255, 0.3);
-            transition: all 0.3s ease;
-            cursor: pointer;
+            background: currentColor;
+            opacity: 0.35;
         }
 
-        .indicator:hover {
-            background: rgba(255, 255, 255, 0.6);
-            transform: scale(1.3);
-        }
-
-        .indicator.active {
-            background: var(--text-primary);
+        .indicator.active::after {
+            opacity: 1;
         }
 
         /* ===== ANIMATIONS ===== */
@@ -918,293 +861,63 @@
             opacity: 0.5;
         }
 
-        /* ===== RESPONSIVE DESIGN ===== */
-
-        /* Tablet Portrait (768px and below) */
-        @media (max-width: 768px) {
+        /* Leave the top corners free for system overlays when launched from the Home Screen. */
+        @media (display-mode: standalone), (display-mode: fullscreen) {
             body {
-                grid-template-columns: 1fr;
-                grid-template-rows: auto 1fr;
-                gap: 1rem;
-                padding: 1rem;
-                height: auto;
-                min-height: 100vh;
-                overflow: auto;
-            }
-
-            .clock-panel {
-                gap: 1rem;
-            }
-
-            .digit-card {
-                width: 60px;
-                height: 90px;
-                font-size: 3.5rem;
-            }
-
-            .colon {
-                font-size: 2.5rem;
-            }
-
-            .date-display {
-                font-size: 1rem;
-            }
-
-            .weather-strip {
-                font-size: 1.25rem;
-            }
-
-            .info-panel {
-                max-height: 60vh;
-            }
-
-            .info-card {
-                min-height: 180px;
-                padding: 1.25rem;
-            }
-
-            .card-title {
-                font-size: 1.1rem;
-            }
-
-            .card-summary {
-                font-size: 0.85rem;
-            }
-
-            /* Theme toggle removal - consolidated in main/mobile blocks */
-
-            /* Align toggle buttons for tablet/small screens */
-            .theme-toggle {
-                top: 1rem;
-                left: 1rem;
-                width: 40px;
-                height: 40px;
-                font-size: 1.2rem;
-            }
-
-            .style-toggle {
-                top: 1rem;
-                left: 4rem;
-                /* 1rem + 40px + 0.5rem gap */
-                width: 40px;
-                height: 40px;
-                font-size: 1.2rem;
+                --toolbar-height: max(var(--button-size), clamp(4rem, 12dvh, 6.5rem));
             }
         }
 
-        /* Mobile (480px and below) */
-        @media (max-width: 480px) {
+        /* A portrait screen or a narrow split-view window stacks the two panels. */
+        @media (max-width: 35rem), (orientation: portrait) and (max-width: 64rem) {
             body {
-                padding: 0.75rem;
-                padding-top: 20%;
-                gap: 0.75rem;
-            }
-
-            .flip-clock {
-                gap: 0.25rem;
-            }
-
-            .flip-unit-container {
-                gap: 0.15rem;
-            }
-
-            .digit-card {
-                width: 42px;
-                height: 65px;
-                font-size: 2.5rem;
-                border-radius: 8px;
-            }
-
-            .colon {
-                font-size: 2rem;
-                padding: 0 0.15rem;
-            }
-
-            .date-display {
-                font-size: 0.9rem;
-            }
-
-            .weather-strip {
-                font-size: 1.1rem;
-                gap: 0.35rem;
-            }
-
-            .info-card {
-                min-height: 160px;
-                padding: 1rem;
-                border-radius: 10px;
-            }
-
-            .card-header {
-                margin-bottom: 0.5rem;
-            }
-
-            .card-source {
-                font-size: 0.7rem;
-            }
-
-            .card-title {
-                font-size: 1rem;
-                line-height: 1.3;
-            }
-
-            .card-summary {
-                font-size: 0.8rem;
-                line-height: 1.4;
-            }
-
-            .card-time {
-                font-size: 0.7rem;
-            }
-
-            /* Weather Card Mobile */
-            .weather-card-header {
-                font-size: 2.5rem;
-            }
-
-            .weather-card-temp {
-                font-size: 2rem;
-            }
-
-            .weather-details {
-                gap: 0.75rem;
-            }
-
-            /* Earthquake Card Mobile */
-            .eq-main .eq-intensity {
-                font-size: 3rem;
-                width: 70px;
-                height: 70px;
-            }
-
-            .seismic-indicator {
-                width: 50px;
-                height: 50px;
-            }
-
-            /* Calendar Card Mobile */
-            .calendar-auth-btn {
-                font-size: 0.7rem;
-                padding: 0.35rem 0.75rem;
-            }
-
-            .event-item {
-                padding: 0.5rem;
-            }
-
-            .event-time {
-                font-size: 0.7rem;
-            }
-
-            .event-title {
-                font-size: 0.85rem;
-            }
-
-            .card-indicators {
-                gap: 6px;
-            }
-
-            .indicator {
-                width: 6px;
-                height: 6px;
-            }
-
-            /* Theme toggle removal - consolidated in main/mobile blocks */
-
-            .theme-toggle:hover,
-            .theme-toggle:active {
-                opacity: 1;
-            }
-
-            .no-events-icon {
-                font-size: 2rem;
-            }
-        }
-
-        /* Landscape Mobile */
-        @media (max-height: 500px) and (orientation: landscape) {
-            body {
-                grid-template-columns: 1fr 1fr;
-                grid-template-rows: 1fr;
-                height: 100vh;
-                overflow: hidden;
+                grid-template: "tools" auto "." 1fr "clock" auto "cards" auto "." 1fr / minmax(0, 1fr);
+                row-gap: 0;
             }
 
             .clock-panel {
-                gap: 0.5rem;
-                padding-left: 10%;
-            }
-
-            .digit-card {
-                width: 50px;
-                height: 75px;
-                font-size: 3rem;
-            }
-
-            .info-card {
-                min-height: auto;
-                padding: 0.8rem;
+                width: min(100%, 44rem);
+                justify-self: center;
+                margin-block: 0.75rem clamp(1rem, 4dvh, 2.5rem);
             }
 
             .info-panel {
-                display: flex;
-                flex-direction: column;
-                justify-content: center;
-                height: 100%;
-                padding: 0 0.5rem;
+                max-width: 44rem;
             }
 
             .cards-container {
-                width: 100%;
+                max-height: none;
             }
+        }
 
-            /* Move theme toggle to top left corner (adjusted) */
-            /* Move theme toggle to top left corner (adjusted) */
-            .theme-toggle {
-                top: 1rem;
-                left: 1rem;
-                right: auto;
-                width: 40px;
-                height: 40px;
-                font-size: 1.2rem;
-                opacity: 1;
-                /* High Visibility */
-                background: rgba(0, 0, 0, 0.6);
-                border: 1px solid rgba(255, 255, 255, 0.4);
-                backdrop-filter: blur(5px);
-                z-index: 20000;
-            }
+        @container (max-width: 27rem) {
+            .info-card { padding: 1rem; min-height: 0; }
+            .card-header, .card-title { margin-bottom: 0.5rem; }
+            .card-title, .calendar-date { font-size: 1.1rem; }
+            .card-footer { margin-top: 0.6rem; }
+            .weather-card-content, .earthquake-card { gap: 0.75rem; }
+            .weather-main-icon, .weather-main-temp, .seismic-value { font-size: 2rem; }
+            .weather-details-grid { gap: 0.4rem; min-width: 0; }
+            .weather-detail-item, .seismic-indicator { padding: 0.5rem; }
+            .seismic-indicator { min-width: 0; }
+            .eq-row { grid-template-columns: 4em minmax(0, 1fr); gap: 0.5rem; }
+            .calendar-events { max-height: 15rem; }
+        }
 
-            .style-toggle {
-                top: 1rem;
-                left: 4rem;
-                /* 1rem + 40px + 0.5rem gap */
-                right: auto;
-                width: 40px;
-                height: 40px;
-                font-size: 1.2rem;
-                opacity: 1;
-                background: rgba(0, 0, 0, 0.6);
-                border: 1px solid rgba(255, 255, 255, 0.4);
-                backdrop-filter: blur(5px);
-                z-index: 20000;
-            }
-
-            .theme-toggle:hover {
-                opacity: 1;
-            }
+        @media (max-height: 31.25rem) and (orientation: landscape) {
+            body { --gutter: 0.625rem; --gap: 0.625rem; }
+            .clock-panel { gap: 0.5rem; }
+            .card-description { line-height: 1.4; }
         }
     </style>
 </head>
 
 <body>
-    <!-- Theme Toggle Button -->
-    <button class="theme-toggle" id="themeToggle" title="切換深色/淺色模式">🌙</button>
-    <!-- Style Toggle Button (New!) -->
-    <button class="style-toggle" id="styleToggle" title="切換時鐘風格">🎨</button>
+    <header class="clock-controls" aria-label="時鐘設定">
+        <button id="themeToggle" title="切換深色/淺色模式" aria-label="切換深色或淺色模式">🌙</button>
+        <button id="styleToggle" title="切換時鐘風格" aria-label="切換時鐘風格">🎨</button>
+    </header>
 
-    <!-- LEFT PANEL: CLOCK -->
-    <!-- Dynamic Background Layer -->
     <div id="bg-layer" class="bg-clear"></div>
 
 
@@ -1213,7 +926,6 @@
         <!-- Transparent Interaction Layer -->
         <div id="clock-hitbox" title="點擊切換風格"></div>
 
-        <div class="clock-tooltip">點擊切換風格</div>
         <div class="flip-clock" title="點擊切換時鐘風格">
             <div class="flip-unit-container" id="hours">
                 <div class="digit-card" id="hour1-card">
@@ -1382,10 +1094,10 @@
         </div>
 
         <div class="card-indicators" id="indicators">
-            <div class="indicator active"></div>
-            <div class="indicator"></div>
-            <div class="indicator"></div>
-            <div class="indicator"></div>
+            <button type="button" class="indicator active" aria-label="顯示新聞"></button>
+            <button type="button" class="indicator" aria-label="顯示天氣"></button>
+            <button type="button" class="indicator" aria-label="顯示地震"></button>
+            <button type="button" class="indicator" aria-label="顯示行事曆"></button>
         </div>
     </div>
 

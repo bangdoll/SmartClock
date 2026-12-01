@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-clock-v2.0.5';
+const CACHE_NAME = 'smart-clock-v2.1.6';
 const urlsToCache = [
     '/',
     '/index.html',
