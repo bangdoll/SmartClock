@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport"
         content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>Smart Clock Dashboard</title>
+    <title>Smart Clock 智慧時鐘</title>
 
     <!-- PWA Fullscreen Mode -->
     <meta name="mobile-web-app-capable" content="yes">
@@ -24,7 +24,7 @@
     <link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png">
     <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
     <link
-        href="https://fonts.googleapis.com/css2?family=Inter:wght@200;400;500;600;700&family=Orbitron:wght@400;500;900&family=Share+Tech+Mono&family=Nixie+One&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@200;400;500;600;700&display=swap"
         rel="stylesheet">
     <style>
         * {
@@ -699,32 +699,37 @@
         /* ===== CARD INDICATORS ===== */
         .card-indicators {
             display: flex;
-            justify-content: center;
+            width: fit-content;
+            max-width: 100%;
+            margin-inline: auto;
+            border-radius: 0 0 0.9rem 0.9rem;
+            background: #18253c;
         }
 
-        .indicator {
-            width: 44px;
-            height: 44px;
-            appearance: none;
-            background: transparent;
+        .card-indicators button {
+            min-width: 0;
+            min-height: 44px;
+            padding: 0 0.65rem;
             border: 0;
+            background: transparent;
+            color: #e4eaf3;
+            font-size: 0.82rem;
+            font-weight: 500;
+            font-family: inherit;
+            white-space: nowrap;
             cursor: pointer;
-            display: grid;
-            place-items: center;
-            color: var(--text-primary);
         }
 
-        .indicator::after {
-            content: "";
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            background: currentColor;
-            opacity: 0.35;
-        }
+        .card-indicators button:first-child { border-bottom-left-radius: inherit; }
+        .card-indicators button:last-child { border-bottom-right-radius: inherit; }
+        .card-indicators .active { color: white; background: #314d74; box-shadow: inset 0 3px #97ceff; }
+        #rotationToggle { border-inline-start: 1px solid #526178; }
+        #rotationToggle[aria-pressed="true"] { color: #ffe1a5; }
+        .card-indicators button:focus-visible { outline: 2px solid white; outline-offset: -3px; }
 
-        .indicator.active::after {
-            opacity: 1;
+        @container (max-width: 18rem) {
+            .card-indicators { width: 100%; }
+            .card-indicators button { flex: 1; padding-inline: 0.12rem; }
         }
 
         /* ===== ANIMATIONS ===== */
@@ -861,6 +866,12 @@
             opacity: 0.5;
         }
 
+        @media (prefers-reduced-motion: reduce) {
+            #bg-layer::after, #bg-layer::before, .rain-drop, .star, .info-card {
+                animation: none !important;
+            }
+        }
+
         /* Leave the top corners free for system overlays when launched from the Home Screen. */
         @media (display-mode: standalone), (display-mode: fullscreen) {
             body {
@@ -968,7 +979,7 @@
         </div>
 
         <div class="clock-footer">
-            <div class="date-display" id="date">12月23日 週二</div>
+            <div class="date-display" id="date"></div>
             <div class="weather-widget">
                 <span class="weather-icon" id="weatherIcon">🌙</span>
                 <span class="weather-temp" id="weatherTemp">--°</span>
@@ -1093,17 +1104,17 @@
             </div>
         </div>
 
-        <div class="card-indicators" id="indicators">
-            <button type="button" class="indicator active" aria-label="顯示新聞"></button>
-            <button type="button" class="indicator" aria-label="顯示天氣"></button>
-            <button type="button" class="indicator" aria-label="顯示地震"></button>
-            <button type="button" class="indicator" aria-label="顯示行事曆"></button>
-        </div>
+        <nav class="card-indicators" id="indicators" aria-label="資訊卡與自動輪播">
+            <button type="button" class="indicator active" aria-label="顯示新聞" aria-pressed="true">新聞</button>
+            <button type="button" class="indicator" aria-label="顯示天氣" aria-pressed="false">天氣</button>
+            <button type="button" class="indicator" aria-label="顯示地震" aria-pressed="false">地震</button>
+            <button type="button" class="indicator" aria-label="顯示行事曆" aria-pressed="false">行事曆</button>
+            <button type="button" id="rotationToggle" aria-label="暫停自動輪播" aria-pressed="false">暫停</button>
+        </nav>
     </div>
 
     <!-- Google Identity Services -->
     <script src="https://accounts.google.com/gsi/client" async defer></script>
-    <script src="https://apis.google.com/js/api.js" async defer></script>
 
     <script>
         // ===== CONFIGURATION =====
@@ -1186,9 +1197,19 @@
             sec1: '', sec2: '',
         };
 
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        let lastClockMinute = null;
+        let currentWeatherCode;
+
         function updateDigit(key, newValue) {
             const digitEl = digitCards[key];
             if (currentDigits[key] === newValue) return;
+
+            if (!currentDigits[key] || reducedMotion.matches) {
+                digitEl.textContent = newValue;
+                currentDigits[key] = newValue;
+                return;
+            }
 
             // Animate out
             digitEl.classList.add('rolling-out');
@@ -1220,45 +1241,13 @@
             updateDigit('sec1', seconds[0]);
             updateDigit('sec2', seconds[1]);
 
-            // Update date
-            const weekdays = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
-            const month = now.getMonth() + 1;
-            const day = now.getDate();
-            const weekday = weekdays[now.getDay()];
-            document.getElementById('date').textContent = `${month}月${day}日 ${weekday}`;
-
-            // Check if we need to update background (e.g. day/night shift) every minute
-            if (seconds === '00') {
-                // Retrieve current weather code from cache if possible
-                const cached = localStorage.getItem('cached_weather');
-                const weatherCode = cached ? JSON.parse(cached).weather_code : undefined;
-                // Note: weatherData we stored didn't have raw code. Fix needed?
-                // Actually we didn't store raw code in cached_weather.
-                // Let's pass undefined to updateBackground, it will fallback to time-based Clear/Night.
-                // Or better: update fetchWeather to store code.
-                updateBackground(undefined);
+            const minuteKey = Math.floor(now.getTime() / 60000);
+            if (minuteKey !== lastClockMinute) {
+                lastClockMinute = minuteKey;
+                const weekday = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'][now.getDay()];
+                document.getElementById('date').textContent = `${now.getMonth() + 1}月${now.getDate()}日 ${weekday}`;
+                updateBackground(currentWeatherCode);
             }
-        }
-
-        function initClock() {
-            const now = new Date();
-            const hours = String(now.getHours()).padStart(2, '0');
-            const minutes = String(now.getMinutes()).padStart(2, '0');
-            const seconds = String(now.getSeconds()).padStart(2, '0');
-
-            digitCards.hour1.textContent = hours[0];
-            digitCards.hour2.textContent = hours[1];
-            digitCards.min1.textContent = minutes[0];
-            digitCards.min2.textContent = minutes[1];
-            digitCards.sec1.textContent = seconds[0];
-            digitCards.sec2.textContent = seconds[1];
-
-            currentDigits.hour1 = hours[0];
-            currentDigits.hour2 = hours[1];
-            currentDigits.min1 = minutes[0];
-            currentDigits.min2 = minutes[1];
-            currentDigits.sec1 = seconds[0];
-            currentDigits.sec2 = seconds[1];
         }
 
         // ===== WEATHER MODULE =====
@@ -1292,33 +1281,30 @@
                 const res = await fetch(url);
                 const data = await res.json();
 
-                if (data.current) {
-                    const current = data.current;
-                    const weatherCode = current.weather_code;
+                if (!res.ok || !data.current) throw new Error("天氣資料暫時無法取得");
+                const current = data.current;
+                const weatherCode = current.weather_code;
 
-                    // Map WMO weather codes to descriptions and icons
-                    const weatherInfo = getWeatherInfo(weatherCode);
+                // Map WMO weather codes to descriptions and icons
+                const weatherInfo = getWeatherInfo(weatherCode);
 
-                    const weatherData = {
-                        temp: Math.round(current.temperature_2m),
-                        feels_like: Math.round(current.apparent_temperature),
-                        humidity: current.relative_humidity_2m,
-                        wind_speed: (current.wind_speed_10m / 3.6).toFixed(1), // km/h to m/s
-                        pressure: Math.round(current.surface_pressure),
-                        description: weatherInfo.description,
-                        icon: weatherInfo.icon
-                    };
+                const weatherData = {
+                    temp: Math.round(current.temperature_2m),
+                    feels_like: Math.round(current.apparent_temperature),
+                    humidity: current.relative_humidity_2m,
+                    wind_speed: (current.wind_speed_10m / 3.6).toFixed(1), // km/h to m/s
+                    pressure: Math.round(current.surface_pressure),
+                    description: weatherInfo.description,
+                    icon: weatherInfo.icon,
+                    weather_code: weatherCode
+                };
 
-                    // Cache the data
-                    localStorage.setItem('cached_weather', JSON.stringify(weatherData));
-                    setLastUpdateTime('weather');
+                // Cache the data
+                localStorage.setItem('cached_weather', JSON.stringify(weatherData));
+                setLastUpdateTime('weather');
 
-                    // Update dynamic background
-                    updateBackground(weatherCode);
-
-                    updateWeatherDisplay(weatherData);
-                    console.log('[Weather] Fetched from Open-Meteo:', current.temperature_2m + '°C');
-                }
+                updateWeatherDisplay(weatherData);
+                console.log('[Weather] Fetched from Open-Meteo:', current.temperature_2m + '°C');
             } catch (err) {
                 console.error('Weather fetch error:', err);
                 // Use cached data if available
@@ -1370,6 +1356,8 @@
         }
 
         function updateWeatherDisplay(weather) {
+            currentWeatherCode = weather.weather_code;
+            updateBackground(currentWeatherCode);
             const icon = weatherIcons[weather.icon] || '🌡️';
             document.getElementById('weatherIcon').textContent = icon;
             document.getElementById('weatherTemp').textContent = `${weather.temp}°`;
@@ -1419,6 +1407,12 @@
             });
         }
 
+        function useNewsItems(items) {
+            if (newsItems.length && currentNewsLink && (isSpeaking || carouselPaused)) return;
+            newsItems = items;
+            displayNewsItem(0);
+        }
+
         async function fetchNews() {
             // Try to load cached data first
             const cached = localStorage.getItem('cached_news');
@@ -1427,8 +1421,7 @@
             // If offline, use cached data
             if (!navigator.onLine && cachedNews && cachedNews.length > 0) {
                 console.log('[News] Offline - using cached data');
-                newsItems = cachedNews;
-                displayNewsItem(0);
+                useNewsItems(cachedNews);
                 return;
             }
 
@@ -1444,7 +1437,7 @@
                     const items = xml.querySelectorAll('item');
 
                     if (items.length > 0) {
-                        newsItems = [];
+                        const freshNews = [];
                         const count = Math.min(items.length, 5);
                         for (let j = 0; j < count; j++) {
                             const item = items[j];
@@ -1463,7 +1456,7 @@
                             const shortGuid = guid ? guid.split('-')[0] : '';
                             const smartFlowLink = shortGuid ? `https://smart-flow.rd.coach/news/${shortGuid}` : link;
 
-                            newsItems.push({
+                            freshNews.push({
                                 source: source.name,
                                 title: title,
                                 desc: desc.length > 100 ? desc.substring(0, 100) + '...' : desc,
@@ -1472,9 +1465,9 @@
                             });
                         }
                         // Cache the news data
-                        localStorage.setItem('cached_news', JSON.stringify(newsItems));
+                        localStorage.setItem('cached_news', JSON.stringify(freshNews));
                         setLastUpdateTime('news');
-                        displayNewsItem(0);
+                        useNewsItems(freshNews);
                         return;
                     }
                 } catch (err) {
@@ -1484,8 +1477,7 @@
             // Use cached data if available
             if (cachedNews && cachedNews.length > 0) {
                 console.log('[News] Error - using cached data');
-                newsItems = cachedNews;
-                displayNewsItem(0);
+                useNewsItems(cachedNews);
             } else {
                 newsItems = [{ source: '新聞', title: '新聞暫時無法載入', desc: '請檢查網路連線', time: formatNewsDate(null), link: '' }];
                 displayNewsItem(0);
@@ -1499,6 +1491,7 @@
         let synthesis = window.speechSynthesis;
         let currentUtterance = null;
         let currentSpeakingIndex = -1;
+        let nextSpeechTimer;
 
         function speakNews(index) {
             if (!newsItems || newsItems.length === 0) return;
@@ -1535,7 +1528,7 @@
                 if (isSpeaking) {
                     const nextIndex = (currentSpeakingIndex + 1) % newsItems.length;
                     // Slight delay before next track
-                    setTimeout(() => {
+                    nextSpeechTimer = setTimeout(() => {
                         displayNewsItem(nextIndex);
                         speakNews(nextIndex);
                     }, 1000);
@@ -1599,6 +1592,12 @@
 
         function stopSpeaking() {
             isSpeaking = false;
+            clearTimeout(nextSpeechTimer);
+            if (currentUtterance) {
+                currentUtterance.onend = null;
+                currentUtterance.onerror = null;
+                currentUtterance = null;
+            }
             if (synthesis) {
                 synthesis.cancel();
             }
@@ -1607,10 +1606,7 @@
                 navigator.mediaSession.playbackState = 'none';
             }
 
-            // Resume carousel
-            if (!carouselIntervalId && !CAROUSEL_PAUSED) {
-                carouselIntervalId = setInterval(nextCarouselStep, CONFIG.CARD_INTERVAL);
-            }
+            scheduleCarousel();
         }
 
         function updatePlayButtonUI(playing) {
@@ -2128,9 +2124,26 @@
         // Carousel sequence: news1, news2, news3, weather, earthquake, calendar, repeat
         let carouselStep = 0;
         let carouselIntervalId = null;
-        const CAROUSEL_PAUSED = false; // Calendar 已修復，恢復輪播
+        let carouselPaused = localStorage.getItem('carousel_paused') === 'true';
+
+        function scheduleCarousel() {
+            clearInterval(carouselIntervalId);
+            carouselIntervalId = null;
+            if (!carouselPaused && !isSpeaking && !document.hidden) {
+                carouselIntervalId = setInterval(nextCarouselStep, CONFIG.CARD_INTERVAL);
+            }
+        }
+
+        function updateRotationControl() {
+            const button = document.getElementById('rotationToggle');
+            button.textContent = carouselPaused ? '繼續' : '暫停';
+            button.setAttribute('aria-pressed', String(carouselPaused));
+            button.title = carouselPaused ? '繼續自動輪播' : '暫停自動輪播';
+            button.setAttribute('aria-label', button.title);
+        }
 
         function showCard(cardId) {
+            document.getElementById('cardsContainer').scrollTop = 0;
             const cardIds = ['newsCard', 'weatherCard', 'earthquakeCard', 'calendarCard'];
             cardIds.forEach((id) => {
                 const card = document.getElementById(id);
@@ -2148,33 +2161,13 @@
             const indicatorIndex = indicatorMap[cardId] ?? 0;
             document.querySelectorAll('.indicator').forEach((el, i) => {
                 el.classList.toggle('active', i === indicatorIndex);
+                el.setAttribute('aria-pressed', String(i === indicatorIndex));
             });
         }
 
         function nextCarouselStep() {
-            // Sequence: news1, news2, news3, calendar, news4, news5, weather, earthquake
-            // Step mapping: 0-2=news(0-2), 3=calendar, 4-5=news(3-4), 6=weather, 7=earthquake
-            const totalSteps = 8;
-            carouselStep = (carouselStep + 1) % totalSteps;
-
-            if (carouselStep < 3) {
-                // News 1-3 (steps 0-2)
-                displayNewsItem(carouselStep % newsItems.length);
-                showCard('newsCard');
-            } else if (carouselStep === 3) {
-                // Calendar
-                showCard('calendarCard');
-            } else if (carouselStep < 6) {
-                // News 4-5 (steps 4-5, news index 3-4)
-                displayNewsItem((carouselStep - 1) % newsItems.length);
-                showCard('newsCard');
-            } else if (carouselStep === 6) {
-                // Weather
-                showCard('weatherCard');
-            } else {
-                // Earthquake (step 7)
-                showCard('earthquakeCard');
-            }
+            carouselStep = (carouselStep + 1) % 8;
+            goToCarouselStep(carouselStep);
         }
 
         // ===== THEME TOGGLE =====
@@ -2211,11 +2204,7 @@
 
             // Only trigger if horizontal swipe is more significant than vertical
             if (Math.abs(diffX) > Math.abs(diffY) && Math.abs(diffX) > minSwipeDistance) {
-                // Reset carousel timer on manual swipe
-                if (carouselIntervalId) {
-                    clearInterval(carouselIntervalId);
-                    carouselIntervalId = setInterval(nextCarouselStep, CONFIG.CARD_INTERVAL);
-                }
+                scheduleCarousel();
 
                 if (diffX > 0) {
                     // Swipe right -> previous
@@ -2292,39 +2281,16 @@
             const hour = new Date().getHours();
             const isNight = hour >= 18 || hour < 6;
 
-            // Clear existing classes
-            bgLayer.className = '';
-            bgLayer.innerHTML = ''; // Remove particles
+            const rainy = weatherCode >= 51;
+            const cloudy = [2, 3, 45, 48].includes(weatherCode);
+            const theme = isNight ? 'bg-night' : rainy ? 'bg-rain' : cloudy ? 'bg-cloudy' : 'bg-clear';
+            const scene = theme + (rainy ? '-rain' : '');
+            if (bgLayer.dataset.scene === scene) return;
 
-            // Priority 1: Night Time (override weather unless it's raining)
-            // Actually, let's mix night with weather. 
-            // If it's night, use night bg, but maybe keep rain.
-
-            // Map WMO codes to background types
-            // 0,1: Clear
-            // 2,3: Cloudy
-            // 45,48: Fog (treat as cloudy)
-            // 51-67, 80-82: Rain
-            // 71-77, 85-86: Snow (treat as rain for now or add snow)
-            // 95-99: Thunderstorm (treat as rain/dark)
-
-            let isRainy = false;
-            let isCloudy = false;
-            let isClear = false;
-
-            if (weatherCode === undefined || weatherCode === null) {
-                // Default based on time if no weather data
-                isClear = true;
-            } else {
-                if ([0, 1].includes(weatherCode)) isClear = true;
-                else if ([2, 3, 45, 48].includes(weatherCode)) isCloudy = true;
-                else if (weatherCode >= 51) isRainy = true;
-                else isClear = true; // Fallback
-            }
-
+            bgLayer.dataset.scene = scene;
+            bgLayer.className = theme;
+            bgLayer.replaceChildren();
             if (isNight) {
-                bgLayer.classList.add('bg-night');
-                // Add stars for night
                 for (let i = 0; i < 50; i++) {
                     const star = document.createElement('div');
                     star.className = 'star';
@@ -2332,25 +2298,11 @@
                     star.style.height = star.style.width;
                     star.style.top = Math.random() * 100 + '%';
                     star.style.left = Math.random() * 100 + '%';
-                    star.style.animationDelay = Math.random() * 2 + 's';
+                    star.style.animationDelay = Math.random() * 3 + 's';
                     bgLayer.appendChild(star);
                 }
-
-                // If raining at night, add rain on top
-                if (isRainy) {
-                    addRainParticles(bgLayer);
-                }
-            } else {
-                // Day time
-                if (isRainy) {
-                    bgLayer.classList.add('bg-rain');
-                    addRainParticles(bgLayer);
-                } else if (isCloudy) {
-                    bgLayer.classList.add('bg-cloudy');
-                } else {
-                    bgLayer.classList.add('bg-clear');
-                }
             }
+            if (rainy) addRainParticles(bgLayer);
         }
 
         function addRainParticles(container) {
@@ -2365,7 +2317,9 @@
         }
 
         // Re-request wake lock when visibility changes (e.g. switch back from other tab)
-        document.addEventListener('visibilitychange', async () => {
+        document.addEventListener('visibilitychange', () => {
+            scheduleCarousel();
+            if (!document.hidden) updateClock();
             if (wakeLock !== null && document.visibilityState === 'visible') {
                 requestWakeLock();
             }
@@ -2394,6 +2348,7 @@
 
         function toggleFullscreen() {
             if (!document.fullscreenElement) {
+                if (!document.documentElement.requestFullscreen) return;
                 document.documentElement.requestFullscreen().catch(err => {
                     console.log(`[Fullscreen] Error enabling fullscreen: ${err.message}`);
                 });
@@ -2407,7 +2362,7 @@
         // ===== INIT =====
         function init() {
             initTheme();
-            initClock();
+            updateClock();
             initGoogleAuth();
 
             // Request Wake Lock on init (might need user interaction first)
@@ -2429,28 +2384,21 @@
                 if (token) fetchCalendarEvents(token, true); // true = isBackground
             }, 300000); // Refresh calendar every 5 mins
 
-            // 暫停輪播期間，直接顯示 Calendar 卡片以便調試
-            if (CAROUSEL_PAUSED) {
-                showCard('calendarCard');
-                console.log('🔧 輪播已暫停，顯示 Calendar 卡片進行調試');
-            } else {
-                showCard('newsCard');
-                carouselIntervalId = setInterval(nextCarouselStep, CONFIG.CARD_INTERVAL);
-            }
-
-            // Add click handlers to indicators
-            const indicatorCards = ['newsCard', 'weatherCard', 'earthquakeCard', 'calendarCard'];
-            const indicatorSteps = [0, 6, 7, 3]; // Map to carousel steps
-            document.querySelectorAll('.indicator').forEach((el, i) => {
-                el.addEventListener('click', () => {
-                    // Reset carousel timer
-                    if (carouselIntervalId) {
-                        clearInterval(carouselIntervalId);
-                        carouselIntervalId = setInterval(nextCarouselStep, CONFIG.CARD_INTERVAL);
-                    }
-                    // Navigate to the selected card
+            showCard('newsCard');
+            updateRotationControl();
+            scheduleCarousel();
+            document.getElementById('rotationToggle').addEventListener('click', () => {
+                carouselPaused = !carouselPaused;
+                localStorage.setItem('carousel_paused', String(carouselPaused));
+                updateRotationControl();
+                scheduleCarousel();
+            });
+            const indicatorSteps = [0, 6, 7, 3];
+            document.querySelectorAll('.indicator').forEach((button, i) => {
+                button.addEventListener('click', () => {
                     carouselStep = indicatorSteps[i];
                     goToCarouselStep(carouselStep);
+                    scheduleCarousel();
                 });
             });
 
