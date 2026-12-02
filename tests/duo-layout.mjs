@@ -21,8 +21,18 @@ for (const [width, height] of viewports) {
         const rect = selector => document.querySelector(selector).getBoundingClientRect();
         const issues = [];
         const portrait = innerWidth < innerHeight;
-        for (const id of ["newsCard", "weatherCard", "earthquakeCard", "calendarCard"]) {
-            showCard(id);
+        const rotation = document.querySelector('#rotationToggle');
+        const initiallyPaused = rotation.getAttribute('aria-pressed') === 'true';
+        if (!initiallyPaused) rotation.click();
+        const tabs = [...document.querySelectorAll('#indicators .indicator')];
+        for (const [i, id] of ["newsCard", "weatherCard", "earthquakeCard", "calendarCard"].entries()) {
+            tabs[i].click();
+            if (!tabs[i].textContent.trim() || tabs[i].getAttribute('aria-pressed') !== 'true') {
+                issues.push(id + " lacks a visible label or selection state");
+            }
+            if (rotation.textContent !== '繼續' || rotation.getAttribute('aria-pressed') !== 'true') {
+                issues.push("manual card selection resumed a paused carousel");
+            }
             const card = document.getElementById(id);
             card.getAnimations().forEach(animation => animation.finish());
             const buttons = rect("#styleToggle");
@@ -42,6 +52,7 @@ for (const [width, height] of viewports) {
             }
             if (card.scrollWidth > card.clientWidth + 1) issues.push(id + " overflows horizontally");
         }
+        if (!initiallyPaused) rotation.click();
         return issues;
     });
     failures.push(...issues.map(issue => width + "×" + height + " " + issue));
