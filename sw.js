@@ -1,4 +1,4 @@
-const CACHE_NAME = 'smart-clock-v2.2.0';
+const CACHE_NAME = 'smart-clock-v2.2.1';
 const SHELL_FILES = [
     '/index.html', '/manifest.json', '/icon-192.png', '/icon-512.png',
     '/apple-touch-icon.png', '/favicon-32x32.png', '/favicon-16x16.png'

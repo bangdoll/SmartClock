@@ -784,6 +784,11 @@
             align-items: center;
         }
 
+        .calendar-header { flex-wrap: wrap; gap: 0.5rem; }
+        .calendar-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+        #calendarStatus { font-size: 0.8rem; color: var(--text-secondary); }
+        #calendarStatus:empty { display: none; }
+
         .calendar-date {
             font-size: 1.25rem;
             font-weight: 600;
@@ -1090,9 +1095,12 @@
                     <div class="calendar-card-content">
                         <div class="calendar-header">
                             <span class="calendar-date" id="calendarDate">今日行程</span>
-                            <button class="calendar-auth-btn" id="calendarAuthBtn" onclick="handleCalendarAuth()">登入
-                                Google</button>
+                            <div class="calendar-actions">
+                                <button class="calendar-auth-btn" id="calendarAuthBtn" onclick="handleCalendarAuth()">登入 Google</button>
+                                <button class="calendar-auth-btn signed-in" id="calendarSignOut" onclick="signOutCalendar()" hidden>登出</button>
+                            </div>
                         </div>
+                        <div id="calendarStatus" role="status"></div>
                         <div class="calendar-events" id="calendarEvents">
                             <div class="no-events">
                                 <div class="no-events-icon">📅</div>
@@ -1113,8 +1121,6 @@
         </nav>
     </div>
 
-    <!-- Google Identity Services -->
-    <script src="https://accounts.google.com/gsi/client" async defer></script>
 
     <script>
         // ===== CONFIGURATION =====
@@ -1174,11 +1180,7 @@
                 fetchEarthquake();
             }
 
-            if (isDataStale('calendar') && isGoogleSignedIn) {
-                console.log('📅 Calendar data is stale, refreshing...');
-                const token = localStorage.getItem('google_access_token');
-                if (token) fetchCalendarEvents(token);
-            }
+            if (isDataStale('calendar')) fetchCalendarEvents();
         }
 
         // ===== CLOCK MODULE =====
@@ -1247,6 +1249,7 @@
                 const weekday = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'][now.getDay()];
                 document.getElementById('date').textContent = `${now.getMonth() + 1}月${now.getDate()}日 ${weekday}`;
                 updateBackground(currentWeatherCode);
+                refreshCalendarMinute(now);
             }
         }
 
@@ -1846,266 +1849,215 @@
 
         // ===== GOOGLE CALENDAR MODULE =====
         let googleTokenClient = null;
-        let isGoogleSignedIn = false;
-        let isCalendarLoading = false;
-        let calendarEvents = [];
+        let calendarSdk = 'idle';
+        let calendarSnapshot = null;
+        let calendarRequest = null;
+        let calendarMessage = '';
+        let calendarDay = '';
+
+        function calendarToken() {
+            return localStorage.getItem('google_access_token');
+        }
+
+        function calendarTokenValid() {
+            return Number(localStorage.getItem('google_token_expires_at')) > Date.now();
+        }
+
+        function readCalendarCache() {
+            if (!calendarToken()) return null;
+            try {
+                const value = JSON.parse(localStorage.getItem('google_calendar_events'));
+                // Earlier versions stored the timestamp separately.
+                const snapshot = Array.isArray(value) ? { events: value, updated: getLastUpdateTime('calendar') } : value;
+                if (Array.isArray(snapshot?.events) && new Date(snapshot.updated).toDateString() === new Date().toDateString()) {
+                    return snapshot;
+                }
+            } catch { /* A new successful sync replaces an unreadable cache. */ }
+            return null;
+        }
+
+        function clearCalendarData() {
+            calendarRequest = null;
+            calendarSnapshot = null;
+            calendarMessage = '';
+            for (const key of ['google_calendar_events', 'last_update_calendar', 'google_access_token', 'google_token_expires_at']) {
+                localStorage.removeItem(key);
+            }
+        }
+
+        function loadCalendarSdk() {
+            if (!navigator.onLine || googleTokenClient || calendarSdk === 'loading') return;
+            calendarSdk = 'loading';
+            const script = document.createElement('script');
+            script.src = 'https://accounts.google.com/gsi/client';
+            script.async = true;
+            function failed() {
+                calendarSdk = 'failed';
+                script.remove();
+                updateCalendarDisplay();
+            }
+            script.onerror = failed;
+            script.onload = () => {
+                if (!window.google?.accounts?.oauth2) return failed();
+                googleTokenClient = window.google.accounts.oauth2.initTokenClient({
+                    client_id: CONFIG.GOOGLE_CLIENT_ID,
+                    scope: CONFIG.GOOGLE_SCOPES,
+                    callback(response) {
+                        if (!response.access_token) {
+                            calendarMessage = '尚未完成 Google 授權';
+                            updateCalendarDisplay();
+                            return;
+                        }
+                        // A new consent flow can select another account.
+                        clearCalendarData();
+                        localStorage.setItem('google_access_token', response.access_token);
+                        localStorage.setItem('google_token_expires_at', String(Date.now() + (Number(response.expires_in) || 3600) * 1000));
+                        fetchCalendarEvents();
+                    },
+                    error_callback() {
+                        calendarMessage = '登入未完成，可再試一次';
+                        updateCalendarDisplay();
+                    }
+                });
+                calendarSdk = 'ready';
+                updateCalendarDisplay();
+            };
+            document.head.append(script);
+        }
 
         function initGoogleAuth() {
-            // Wait for Google Identity Services to load
-            if (typeof google === 'undefined' || !google.accounts) {
-                setTimeout(initGoogleAuth, 100);
-                return;
-            }
-
-            googleTokenClient = google.accounts.oauth2.initTokenClient({
-                client_id: CONFIG.GOOGLE_CLIENT_ID,
-                scope: CONFIG.GOOGLE_SCOPES,
-                callback: (response) => {
-                    if (response.access_token) {
-                        isGoogleSignedIn = true;
-                        // Save token with expiry time (default 3600 seconds)
-                        const expiresAt = Date.now() + (response.expires_in || 3600) * 1000;
-                        localStorage.setItem('google_access_token', response.access_token);
-                        localStorage.setItem('google_token_expires_at', expiresAt.toString());
-                        console.log('[Calendar] Token saved, expires at:', new Date(expiresAt).toLocaleString());
-                        updateCalendarAuthUI();
-                        fetchCalendarEvents(response.access_token);
-                    }
-                },
-            });
-
-            // Check for existing token - OPTIMISTIC UI
-            const savedToken = localStorage.getItem('google_access_token');
-            const expiresAt = parseInt(localStorage.getItem('google_token_expires_at') || '0');
-
-            if (savedToken) {
-                // Immediately show as signed in
-                isGoogleSignedIn = true;
-
-                // Load cached events immediately (no loading state)
-                const cachedEvents = localStorage.getItem('google_calendar_events');
-                if (cachedEvents) {
-                    try {
-                        calendarEvents = JSON.parse(cachedEvents);
-                        console.log('[Calendar] Loaded', calendarEvents.length, 'cached events');
-                    } catch (e) {
-                        calendarEvents = [];
-                    }
-                }
-
-                updateCalendarAuthUI();
-                updateCalendarDisplay();
-
-                // Then fetch fresh data in background
-                if (Date.now() < expiresAt) {
-                    // Token still valid
-                    console.log('[Calendar] Using saved token, expires:', new Date(expiresAt).toLocaleString());
-                    validateAndFetchEvents(savedToken, true); // true = isBackground (avoid popup on load)
-                } else {
-                    // Token expired, try silent refresh
-                    console.log('[Calendar] Token expired, attempting silent refresh...');
-                    silentRefreshToken(true); // true = isBackground (avoid popup on load)
-                }
-            }
-        }
-
-        // isBackground parameter to prevent popup triggers during background updates
-        function silentRefreshToken(isBackground = false) {
-            if (isBackground) {
-                console.log('[Calendar] Background refresh needed but skipped to prevent popup');
-                return;
-            }
-            if (googleTokenClient) {
-                try {
-                    console.log('[Calendar] Attempting silent refresh...');
-                    googleTokenClient.requestAccessToken({ prompt: '' });
-                } catch (err) {
-                    console.log('[Calendar] Silent refresh failed:', err);
-                }
-            }
-        }
-
-        async function validateAndFetchEvents(token, isBackground = false) {
-            try {
-                const res = await fetch('https://www.googleapis.com/calendar/v3/users/me/calendarList', {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                });
-                if (res.ok) {
-                    isGoogleSignedIn = true;
-                    updateCalendarAuthUI();
-                    fetchCalendarEvents(token, isBackground);
-                } else if (res.status === 401) {
-                    // Token invalid
-                    console.log('[Calendar] Token invalid (401)');
-                    if (!isBackground) {
-                        console.log('[Calendar] Attempting refresh (user initiated)...');
-                        silentRefreshToken(false);
-                    } else {
-                        console.log('[Calendar] Background validation failed, skipping refresh to avoid popup');
-                    }
-                } else {
-                    console.log('[Calendar] Validation error, keeping cached state');
-                    updateCalendarDisplay();
-                }
-            } catch (err) {
-                console.error('Token validation error:', err);
-                updateCalendarDisplay();
-            }
+            calendarDay = new Date().toDateString();
+            calendarSnapshot = readCalendarCache();
+            updateCalendarDisplay();
+            loadCalendarSdk();
+            fetchCalendarEvents();
         }
 
         function handleCalendarAuth() {
-            if (isGoogleSignedIn) {
-                // Sign out
-                google.accounts.oauth2.revoke(localStorage.getItem('google_access_token'), () => {
-                    isGoogleSignedIn = false;
-                    calendarEvents = [];
-                    calendarError = null;
-                    localStorage.removeItem('google_access_token');
-                    localStorage.removeItem('google_token_expires_at');
-                    updateCalendarAuthUI();
-                    updateCalendarDisplay();
-                });
-            } else {
-                // Sign in
-                if (googleTokenClient) {
-                    googleTokenClient.requestAccessToken();
-                }
+            if (!navigator.onLine) return;
+            if (googleTokenClient) googleTokenClient.requestAccessToken();
+            else {
+                loadCalendarSdk();
+                updateCalendarDisplay();
             }
         }
 
-        function updateCalendarAuthUI() {
-            const btn = document.getElementById('calendarAuthBtn');
-            if (isGoogleSignedIn) {
-                btn.textContent = '登出';
-                btn.classList.add('signed-in');
-            } else {
-                btn.textContent = '登入 Google';
-                btn.classList.remove('signed-in');
+        function signOutCalendar() {
+            const token = calendarToken();
+            clearCalendarData();
+            updateCalendarDisplay();
+            if (token && navigator.onLine && window.google?.accounts?.oauth2) {
+                window.google.accounts.oauth2.revoke(token, () => {});
             }
         }
 
-        let calendarError = null; // Track API errors
+        function refreshCalendarMinute(now) {
+            if (!calendarDay) return;
+            const day = now.toDateString();
+            if (day !== calendarDay) {
+                calendarDay = day;
+                calendarSnapshot = null;
+                calendarRequest = null;
+                calendarMessage = '';
+                fetchCalendarEvents();
+            }
+            updateCalendarDisplay();
+        }
 
-        async function fetchCalendarEvents(token, isBackground = false) {
+        async function fetchCalendarEvents() {
+            const token = calendarToken();
+            const now = new Date();
+            const day = now.toDateString();
+            if (!token || !navigator.onLine || !calendarTokenValid()) {
+                updateCalendarDisplay();
+                return;
+            }
+            if (calendarRequest?.token === token && calendarRequest.day === day) return;
+            const request = { token, day };
+            calendarRequest = request;
+            const current = () => calendarRequest === request && token === calendarToken() && day === new Date().toDateString();
+            calendarMessage = '';
+            updateCalendarDisplay();
             try {
-                const now = new Date();
-                const endOfDay = new Date(now);
-                endOfDay.setHours(23, 59, 59, 999);
-
-                const timeMin = now.toISOString();
-                const timeMax = endOfDay.toISOString();
-
-                const res = await fetch(
-                    `https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${timeMin}&timeMax=${timeMax}&singleEvents=true&orderBy=startTime&maxResults=5`,
-                    { headers: { 'Authorization': `Bearer ${token}` } }
-                );
-
-                if (res.ok) {
-                    calendarError = null;
-                    const data = await res.json();
-                    calendarEvents = (data.items || []).map(event => ({
-                        title: event.summary || '(無標題)',
-                        startTime: event.start?.dateTime || event.start?.date,
-                        endTime: event.end?.dateTime || event.end?.date,
-                        location: event.location || '',
-                        isAllDay: !event.start?.dateTime
-                    }));
-                    // Cache events for instant load next time
-                    localStorage.setItem('google_calendar_events', JSON.stringify(calendarEvents));
-                    setLastUpdateTime('calendar');
-                    console.log('[Calendar] Fetched and cached', calendarEvents.length, 'events');
-                } else if (res.status === 401) {
-                    // Token expired or invalid
-                    console.log('[Calendar] Token invalid, need refresh (Background:', isBackground, ')');
-                    if (!isBackground) {
-                        console.log('[Calendar] Attempting silent refresh...');
-                        silentRefreshToken(false);
-                    } else {
-                        console.log('[Calendar] Background refresh skipped to avoid popup');
-                    }
-                    return; // Don't update display yet, wait for refresh
-                } else {
-                    // Handle other API errors (like 403 when API not enabled)
-                    const errorData = await res.json().catch(() => ({}));
-                    const errorMsg = errorData.error?.message || `HTTP ${res.status}`;
-                    console.error('[Calendar] API Error:', errorMsg);
-                    calendarError = errorMsg;
-                    calendarEvents = [];
+                const midnight = new Date(now);
+                midnight.setHours(24, 0, 0, 0);
+                const params = new URLSearchParams({
+                    timeMin: now.toISOString(), timeMax: midnight.toISOString(),
+                    singleEvents: 'true', orderBy: 'startTime', maxResults: '5'
+                });
+                const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?' + params, {
+                    headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(12000),
+                    cache: 'no-store'
+                });
+                if (!current()) return;
+                if (res.status === 401) {
+                    localStorage.setItem('google_token_expires_at', '0');
+                    return;
                 }
-                isCalendarLoading = false;
-                updateCalendarDisplay();
-            } catch (err) {
-                console.error('Calendar fetch error:', err);
-                calendarError = err.message || '連接錯誤';
-                calendarEvents = [];
-                isCalendarLoading = false;
-                updateCalendarDisplay();
+                if (!res.ok) throw new Error('calendar unavailable');
+                const data = await res.json();
+                if (!current()) return;
+                if (!Array.isArray(data.items)) throw new Error('invalid calendar response');
+                const events = data.items.filter(event => event.status !== 'cancelled').map(event => ({
+                    title: event.summary || '(無標題)', location: event.location || '',
+                    startTime: event.start?.dateTime || event.start?.date,
+                    endTime: event.end?.dateTime || event.end?.date, isAllDay: !event.start?.dateTime
+                }));
+                calendarSnapshot = { updated: Date.now(), events };
+                localStorage.setItem('google_calendar_events', JSON.stringify(calendarSnapshot));
+                setLastUpdateTime('calendar');
+            } catch {
+                if (current()) calendarMessage = '暫時無法同步';
+            } finally {
+                if (calendarRequest === request) {
+                    calendarRequest = null;
+                    updateCalendarDisplay();
+                }
             }
         }
 
         function updateCalendarDisplay() {
-            const container = document.getElementById('calendarEvents');
-            const dateEl = document.getElementById('calendarDate');
-
-            console.log('[Calendar Debug] updateCalendarDisplay called');
-            console.log('[Calendar Debug] isGoogleSignedIn:', isGoogleSignedIn);
-            console.log('[Calendar Debug] calendarEvents:', calendarEvents);
-
             const now = new Date();
-            dateEl.textContent = `${now.getMonth() + 1}月${now.getDate()}日 行程`;
+            const token = calendarToken();
+            const snapshot = token && calendarSnapshot && new Date(calendarSnapshot.updated).toDateString() === now.toDateString()
+                ? calendarSnapshot : null;
+            const login = document.getElementById('calendarAuthBtn');
+            login.hidden = Boolean(token && calendarTokenValid());
+            login.disabled = !navigator.onLine || calendarSdk === 'loading';
+            login.textContent = calendarSdk === 'failed' ? '重試登入服務' : token ? '重新登入' : '登入 Google';
+            document.getElementById('calendarSignOut').hidden = !token;
+            document.getElementById('calendarDate').textContent = (now.getMonth() + 1) + '月' + now.getDate() + '日 行程';
 
-            if (!isGoogleSignedIn) {
-                console.log('[Calendar Debug] Not signed in, showing login prompt');
-                container.innerHTML = `
-                    <div class="no-events">
-                        <div class="no-events-icon">📅</div>
-                        <div>請先登入以查看行程</div>
-                    </div>`;
+            const status = [];
+            if (!navigator.onLine) status.push('離線');
+            else if (token && !calendarTokenValid()) status.push('授權已到期，請重新登入');
+            else if (calendarMessage) status.push(calendarMessage);
+            if (snapshot) status.push('最後同步 ' + formatEventTime(snapshot.updated));
+            document.getElementById('calendarStatus').textContent = status.join(' · ');
+
+            const container = document.getElementById('calendarEvents');
+            if (!snapshot) {
+                container.textContent = !token ? '請先登入以查看行程' : calendarRequest ? '正在同步行程…' : '尚未取得今天的行程';
                 return;
             }
-
-            // Show loading state while validating token
-            if (isCalendarLoading) {
-                container.innerHTML = `
-                    <div class="no-events">
-                        <div class="no-events-icon">⏳</div>
-                        <div>載入行程中...</div>
-                    </div>`;
+            const remaining = snapshot.events.filter(event => {
+                if (!event?.endTime) return false;
+                // All-day events use an exclusive local end date.
+                const end = event.isAllDay ? event.endTime + 'T00:00:00' : event.endTime;
+                return new Date(end) > now;
+            });
+            if (!remaining.length) {
+                container.textContent = '上次同步的清單中，今天已無待辦行程';
                 return;
             }
-
-            // Handle API errors
-            if (calendarError) {
-                console.log('[Calendar Debug] API error:', calendarError);
-                container.innerHTML = `
-                    <div class="no-events">
-                        <div class="no-events-icon">⚠️</div>
-                        <div style="font-size: 0.85rem;">API 錯誤</div>
-                        <div style="font-size: 0.7rem; opacity: 0.7; margin-top: 0.3rem;">${calendarError.substring(0, 50)}</div>
-                    </div>`;
-                return;
-            }
-
-            if (calendarEvents.length === 0) {
-                container.innerHTML = `
-                    <div class="no-events">
-                        <div class="no-events-icon">✨</div>
-                        <div>今日無行程</div>
-                    </div>`;
-                return;
-            }
-
-            container.innerHTML = calendarEvents.map(event => {
-                const timeStr = event.isAllDay ? '整天' : formatEventTime(event.startTime);
-                return `
-                    <div class="calendar-event">
-                        <div class="event-time">${timeStr}</div>
-                        <div class="event-details">
-                            <div class="event-title">${escapeHtml(event.title)}</div>
-                            ${event.location ? `<div class="event-location">📍 ${escapeHtml(event.location)}</div>` : ''}
-                        </div>
-                    </div>`;
-            }).join('');
+            container.innerHTML = remaining.map(event => `
+                <div class="calendar-event">
+                    <div class="event-time">${event.isAllDay ? '整天' : formatEventTime(event.startTime)}</div>
+                    <div class="event-details">
+                        <div class="event-title">${escapeHtml(event.title)}</div>
+                        ${event.location ? '<div class="event-location">📍 ' + escapeHtml(event.location) + '</div>' : ''}
+                    </div>
+                </div>`).join('');
         }
 
         function formatEventTime(isoString) {
@@ -2319,7 +2271,10 @@
         // Re-request wake lock when visibility changes (e.g. switch back from other tab)
         document.addEventListener('visibilitychange', () => {
             scheduleCarousel();
-            if (!document.hidden) updateClock();
+            if (!document.hidden) {
+                updateClock();
+                if (isDataStale('calendar')) fetchCalendarEvents();
+            }
             if (wakeLock !== null && document.visibilityState === 'visible') {
                 requestWakeLock();
             }
@@ -2379,10 +2334,7 @@
             setInterval(fetchWeather, 600000);
             setInterval(fetchNews, 300000);
             setInterval(fetchEarthquake, 300000);
-            setInterval(() => {
-                const token = localStorage.getItem('google_access_token');
-                if (token) fetchCalendarEvents(token, true); // true = isBackground
-            }, 300000); // Refresh calendar every 5 mins
+
 
             showCard('newsCard');
             updateRotationControl();
@@ -2410,12 +2362,16 @@
                 fetchWeather();
                 fetchNews();
                 fetchEarthquake();
-                const token = localStorage.getItem('google_access_token');
-                if (token) fetchCalendarEvents(token, true); // true = isBackground
+                loadCalendarSdk();
+                fetchCalendarEvents();
             });
 
-            window.addEventListener('offline', () => {
-                console.log('📴 網路已斷開，使用快取資料');
+            window.addEventListener('offline', updateCalendarDisplay);
+            window.addEventListener('storage', event => {
+                if (event.key === null || ['google_access_token', 'google_calendar_events', 'google_token_expires_at'].includes(event.key)) {
+                    calendarSnapshot = readCalendarCache();
+                    updateCalendarDisplay();
+                }
             });
 
             // Register Service Worker for offline support
