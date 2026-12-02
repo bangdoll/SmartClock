@@ -77,121 +77,6 @@
             backdrop-filter: blur(8px);
         }
 
-        /* 晴天 (Clear): 藍色漸層 + 緩慢光暈 */
-        .bg-clear {
-            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
-        }
-
-        /* ===== DYNAMIC BACKGROUND LAYERS ===== */
-        #bg-layer {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            z-index: -1;
-            transition: background 1s ease, opacity 1s ease;
-            pointer-events: none !important;
-            overflow: hidden;
-        }
-
-        .bg-clear::after {
-            content: '';
-            position: absolute;
-            top: -50%;
-            left: -50%;
-            width: 200%;
-            height: 200%;
-            background: radial-gradient(circle, rgba(255, 255, 255, 0.1) 0%, transparent 60%);
-            animation: sunRotate 20s linear infinite;
-            pointer-events: none;
-        }
-
-        /* 雨天 (Rain): 深灰漸層 + 雨滴動畫 */
-        .bg-rain {
-            background: linear-gradient(180deg, #1b2735 0%, #090a0f 100%);
-        }
-
-        .rain-drop {
-            position: absolute;
-            top: -10px;
-            width: 2px;
-            height: 15px;
-            background: rgba(255, 255, 255, 0.3);
-            animation: rainFall 0.7s linear infinite;
-        }
-
-        /* 多雲 (Cloudy): 灰色漸層 + 雲層 */
-        .bg-cloudy {
-            background: linear-gradient(180deg, #3a404d 0%, #181c26 100%);
-        }
-
-        .bg-cloudy::before {
-            content: '';
-            position: absolute;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: url('https://raw.githubusercontent.com/basmilius/weather-icons/master/design/fill/animation-ready/cloudy.svg') no-repeat center center;
-            background-size: cover;
-            opacity: 0.1;
-            animation: cloudMove 60s linear infinite;
-        }
-
-        /* 晚間 (Night): 深紫色漸層 + 星星 */
-        .bg-night {
-            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
-        }
-
-        .star {
-            position: absolute;
-            background: white;
-            border-radius: 50%;
-            opacity: 0.8;
-            animation: twinkle 2s infinite ease-in-out;
-        }
-
-        @keyframes sunRotate {
-            from {
-                transform: rotate(0deg);
-            }
-
-            to {
-                transform: rotate(360deg);
-            }
-        }
-
-        @keyframes rainFall {
-            to {
-                transform: translateY(100vh);
-            }
-        }
-
-        @keyframes cloudMove {
-            from {
-                background-position: 0% 0%;
-            }
-
-            to {
-                background-position: 100% 0%;
-            }
-        }
-
-        @keyframes twinkle {
-
-            0%,
-            100% {
-                opacity: 0.8;
-                transform: scale(1);
-            }
-
-            50% {
-                opacity: 0.3;
-                transform: scale(0.8);
-            }
-        }
-
         body {
             font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
             --gutter: clamp(0.75rem, 2.4vw, 2rem);
@@ -872,7 +757,7 @@
         }
 
         @media (prefers-reduced-motion: reduce) {
-            #bg-layer::after, #bg-layer::before, .rain-drop, .star, .info-card {
+            .info-card {
                 animation: none !important;
             }
         }
@@ -926,6 +811,7 @@
             .card-description { line-height: 1.4; }
         }
     </style>
+    <link rel="stylesheet" href="/weather-scene.css">
 </head>
 
 <body>
@@ -934,7 +820,11 @@
         <button id="styleToggle" title="切換時鐘風格" aria-label="切換時鐘風格">🎨</button>
     </header>
 
-    <div id="bg-layer" class="bg-clear"></div>
+    <div id="bg-layer" data-scene="unknown" aria-hidden="true">
+        <div class="scene-sky"></div>
+        <div class="scene-clouds"></div>
+        <div class="scene-precipitation"></div>
+    </div>
 
 
 
@@ -985,10 +875,11 @@
 
         <div class="clock-footer">
             <div class="date-display" id="date"></div>
-            <div class="weather-widget">
-                <span class="weather-icon" id="weatherIcon">🌙</span>
+            <button type="button" class="weather-widget" data-open-camera aria-haspopup="dialog" aria-controls="cameraDialog" title="開啟臺北中山測站實景">
+                <span class="weather-icon" id="weatherIcon" aria-hidden="true">🌡️</span>
                 <span class="weather-temp" id="weatherTemp">--°</span>
-            </div>
+                <small id="sceneShortcutLabel">看實景</small>
+            </button>
         </div>
     </div>
 
@@ -1014,7 +905,8 @@
             <div class="info-card" id="weatherCard" style="display: none;">
                 <div class="card-content">
                     <div class="card-header">
-                        <span class="card-source">台北天氣</span>
+                        <span class="card-source">臺北信義</span>
+                        <span class="weather-observation" id="weatherObservation">等待天氣資料</span>
                     </div>
                     <div class="weather-card-content">
                         <div class="weather-main">
@@ -1040,6 +932,10 @@
                                 <div class="weather-detail-value" id="pressure">-- hPa</div>
                             </div>
                         </div>
+                    </div>
+                    <div class="weather-links">
+                        <a href="https://open-meteo.com/" target="_blank" rel="noopener">天氣資料 · Open-Meteo</a>
+                        <button type="button" class="camera-button" data-open-camera aria-haspopup="dialog" aria-controls="cameraDialog">看中山實景</button>
                     </div>
                 </div>
             </div>
@@ -1122,6 +1018,23 @@
     </div>
 
 
+    <dialog id="cameraDialog" aria-labelledby="cameraTitle">
+        <div class="camera-heading">
+            <h2 id="cameraTitle">臺北中山 · 測站實景</h2>
+            <form method="dialog"><button class="camera-close" autofocus>關閉</button></form>
+        </div>
+        <img id="stationImage" alt="環境部中山測站鏡頭拍攝的臺北街景" hidden>
+        <div class="photo-caption">
+            <p id="cameraStatus" role="status">正在讀取測站照片…</p>
+            <label><input type="checkbox" id="useStationPhoto"> 設為時鐘背景</label>
+        </div>
+        <div class="camera-links">
+            <a href="https://airtw.moenv.gov.tw/CHT/EnvMonitoring/Central/SitePhoto.aspx?Site=中山" target="_blank" rel="noopener">環境部測站影像 ↗</a>
+            <a href="https://www.youtube.com/watch?v=fP4ecxfsJos" target="_blank" rel="noopener">大佳河濱公園直播 ↗</a>
+            <a href="https://www.travel.taipei/4k-livestream/" target="_blank" rel="noopener">其他臺北鏡頭 ↗</a>
+        </div>
+    </dialog>
+
     <script>
         // ===== CONFIGURATION =====
         const CONFIG = {
@@ -1201,7 +1114,6 @@
 
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
         let lastClockMinute = null;
-        let currentWeatherCode;
 
         function updateDigit(key, newValue) {
             const digitEl = digitCards[key];
@@ -1248,129 +1160,218 @@
                 lastClockMinute = minuteKey;
                 const weekday = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'][now.getDay()];
                 document.getElementById('date').textContent = `${now.getMonth() + 1}月${now.getDate()}日 ${weekday}`;
-                updateBackground(currentWeatherCode);
+                updateWeatherDisplay();
+                if (stationPhoto) showStationPhoto();
                 refreshCalendarMinute(now);
             }
         }
 
         // ===== WEATHER MODULE =====
-        const weatherIcons = {
-            '01d': '☀️', '01n': '🌙',
-            '02d': '⛅', '02n': '☁️',
-            '03d': '☁️', '03n': '☁️',
-            '04d': '☁️', '04n': '☁️',
-            '09d': '🌧️', '09n': '🌧️',
-            '10d': '🌦️', '10n': '🌧️',
-            '11d': '⛈️', '11n': '⛈️',
-            '13d': '❄️', '13n': '❄️',
-            '50d': '🌫️', '50n': '🌫️',
-        };
+        const weatherKinds = [
+            ['clear', '☀️', {0: '晴朗', 1: '大致晴朗'}],
+            ['partly', '⛅', {2: '局部多雲'}],
+            ['cloudy', '☁️', {3: '陰天'}],
+            ['fog', '🌫️', {45: '霧', 48: '霧凇'}],
+            ['rain', '🌧️', {51: '小毛雨', 53: '毛毛雨', 55: '強毛雨', 56: '凍毛雨', 57: '強凍毛雨', 61: '小雨', 63: '中雨', 65: '大雨', 66: '凍雨', 67: '強凍雨', 80: '小陣雨', 81: '陣雨', 82: '強陣雨'}],
+            ['snow', '❄️', {71: '小雪', 73: '中雪', 75: '大雪', 77: '雪粒', 85: '陣雪', 86: '強陣雪'}],
+            ['storm', '⛈️', {95: '雷雨', 96: '雷雨伴冰雹', 99: '雷雨伴大冰雹'}]
+        ];
+        const taipeiWeatherTime = new Intl.DateTimeFormat('zh-TW', {
+            timeZone: 'Asia/Taipei', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+        });
+        let weatherSnapshot = null;
+        let weatherFromCache = false;
+        let weatherRequestInFlight = false;
+
+        function weatherView(weather, now = Date.now()) {
+            const fresh = Number.isFinite(weather?.observedAt) && weather.observedAt <= now &&
+                now - weather.observedAt <= DATA_MAX_AGE.weather;
+            const taipeiHour = new Date(now + 8 * 3600000).getUTCHours();
+            const day = fresh && (weather.isDay === 0 || weather.isDay === 1)
+                ? weather.isDay === 1 : taipeiHour >= 6 && taipeiHour < 18;
+            const code = weather?.weather_code;
+            const kind = weatherKinds.find(([, , codes]) => Object.hasOwn(codes, code));
+            let icon = kind?.[1] ?? '🌡️';
+            if (!day && kind?.[0] === 'clear') icon = '🌙';
+            if (!day && kind?.[0] === 'partly') icon = '☁️';
+            return { scene: fresh && kind ? kind[0] : 'unknown', period: day ? 'day' : 'night',
+                icon, description: kind?.[2][code] ?? '天氣待更新', fresh };
+        }
+
+        function readWeatherCache() {
+            try {
+                return JSON.parse(localStorage.getItem('cached_weather'));
+            } catch {
+                return null;
+            }
+        }
 
         async function fetchWeather() {
-            // Try to load cached data first
-            const cached = localStorage.getItem('cached_weather');
-            const cachedData = cached ? JSON.parse(cached) : null;
-
-            // If offline, use cached data
-            if (!navigator.onLine && cachedData) {
-                console.log('[Weather] Offline - using cached data');
-                updateWeatherDisplay(cachedData);
+            if (weatherRequestInFlight) return;
+            if (!weatherSnapshot) {
+                weatherSnapshot = readWeatherCache();
+                weatherFromCache = Boolean(weatherSnapshot);
+                updateWeatherDisplay();
+            }
+            if (!navigator.onLine) {
+                updateWeatherDisplay();
                 return;
             }
-
+            weatherRequestInFlight = true;
             try {
-                // Open-Meteo free API (no API key required)
-                const url = `https://api.open-meteo.com/v1/forecast?latitude=${CONFIG.LAT}&longitude=${CONFIG.LON}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,surface_pressure&timezone=Asia%2FTaipei`;
-                const res = await fetch(url);
-                const data = await res.json();
-
-                if (!res.ok || !data.current) throw new Error("天氣資料暫時無法取得");
-                const current = data.current;
-                const weatherCode = current.weather_code;
-
-                // Map WMO weather codes to descriptions and icons
-                const weatherInfo = getWeatherInfo(weatherCode);
-
-                const weatherData = {
-                    temp: Math.round(current.temperature_2m),
-                    feels_like: Math.round(current.apparent_temperature),
-                    humidity: current.relative_humidity_2m,
-                    wind_speed: (current.wind_speed_10m / 3.6).toFixed(1), // km/h to m/s
-                    pressure: Math.round(current.surface_pressure),
-                    description: weatherInfo.description,
-                    icon: weatherInfo.icon,
-                    weather_code: weatherCode
-                };
-
-                // Cache the data
-                localStorage.setItem('cached_weather', JSON.stringify(weatherData));
-                setLastUpdateTime('weather');
-
-                updateWeatherDisplay(weatherData);
-                console.log('[Weather] Fetched from Open-Meteo:', current.temperature_2m + '°C');
-            } catch (err) {
-                console.error('Weather fetch error:', err);
-                // Use cached data if available
-                if (cachedData) {
-                    console.log('[Weather] Error - using cached data');
-                    updateWeatherDisplay(cachedData);
-                } else {
-                    updateWeatherDisplay({
-                        temp: '--', feels_like: '--', humidity: '--',
-                        wind_speed: '--', pressure: '--',
-                        description: '載入失敗', icon: '01d'
-                    });
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${CONFIG.LAT}&longitude=${CONFIG.LON}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,surface_pressure&timeformat=unixtime&timezone=Asia%2FTaipei`;
+                const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
+                if (!res.ok) throw new Error('無法取得天氣');
+                const { current } = await res.json();
+                if (!Number.isFinite(current?.temperature_2m) || !Number.isFinite(current.time)) {
+                    throw new Error('天氣資料不完整');
                 }
+                weatherSnapshot = {
+                    temp: Math.round(current.temperature_2m),
+                    feels_like: Number.isFinite(current.apparent_temperature) ? Math.round(current.apparent_temperature) : '--',
+                    humidity: current.relative_humidity_2m ?? '--',
+                    wind_speed: Number.isFinite(current.wind_speed_10m) ? (current.wind_speed_10m / 3.6).toFixed(1) : '--',
+                    pressure: Number.isFinite(current.surface_pressure) ? Math.round(current.surface_pressure) : '--',
+                    isDay: current.is_day, weather_code: current.weather_code, observedAt: current.time * 1000
+                };
+                weatherFromCache = false;
+                try {
+                    localStorage.setItem('cached_weather', JSON.stringify(weatherSnapshot));
+                    setLastUpdateTime('weather');
+                } catch { /* The current observation still works without local storage. */ }
+            } catch (err) {
+                weatherFromCache = Boolean(weatherSnapshot);
+                console.warn('[Weather]', err.message);
+            } finally {
+                weatherRequestInFlight = false;
+                updateWeatherDisplay();
             }
         }
 
-        // WMO Weather Code to description and icon
-        function getWeatherInfo(code) {
-            const hour = new Date().getHours();
-            const isNight = hour < 6 || hour > 18;
-            const suffix = isNight ? 'n' : 'd';
-
-            const codes = {
-                0: { desc: '晴朗', icon: '01' },
-                1: { desc: '大致晴朗', icon: '01' },
-                2: { desc: '局部多雲', icon: '02' },
-                3: { desc: '多雲', icon: '03' },
-                45: { desc: '霧', icon: '50' },
-                48: { desc: '霧凇', icon: '50' },
-                51: { desc: '毛毛雨', icon: '09' },
-                53: { desc: '毛毛雨', icon: '09' },
-                55: { desc: '毛毛雨', icon: '09' },
-                61: { desc: '小雨', icon: '10' },
-                63: { desc: '中雨', icon: '10' },
-                65: { desc: '大雨', icon: '10' },
-                71: { desc: '小雪', icon: '13' },
-                73: { desc: '中雪', icon: '13' },
-                75: { desc: '大雪', icon: '13' },
-                80: { desc: '陣雨', icon: '09' },
-                81: { desc: '陣雨', icon: '09' },
-                82: { desc: '強陣雨', icon: '09' },
-                95: { desc: '雷雨', icon: '11' },
-                96: { desc: '雷雨伴冰雹', icon: '11' },
-                99: { desc: '雷雨伴大冰雹', icon: '11' }
-            };
-
-            const info = codes[code] || { desc: '未知', icon: '01' };
-            return { description: info.desc, icon: info.icon + suffix };
+        function updateWeatherDisplay() {
+            const weather = weatherSnapshot;
+            const view = weatherView(weather);
+            const cached = !navigator.onLine || weatherFromCache || !view.fresh;
+            updateBackground(view);
+            document.getElementById('weatherIcon').textContent = view.fresh ? view.icon : '🌡️';
+            document.getElementById('weatherTemp').textContent = `${weather && view.fresh ? weather.temp : '--'}°`;
+            document.getElementById('weatherCardIcon').textContent = view.icon;
+            document.getElementById('weatherCardTemp').textContent = `${weather?.temp ?? '--'}°C`;
+            document.getElementById('weatherCardDesc').textContent = view.description;
+            document.getElementById('feelsLike').textContent = `${weather?.feels_like ?? '--'}°`;
+            document.getElementById('humidity').textContent = `${weather?.humidity ?? '--'}%`;
+            document.getElementById('windSpeed').textContent = `${weather?.wind_speed ?? '--'} m/s`;
+            document.getElementById('pressure').textContent = `${weather?.pressure ?? '--'} hPa`;
+            const status = !navigator.onLine ? '離線' : cached ? '上次資料' : '天氣資料';
+            const stamp = Number.isFinite(weather?.observedAt) ? taipeiWeatherTime.format(weather.observedAt) : '時間未知';
+            document.getElementById('weatherObservation').textContent = weather
+                ? `${status} · ${stamp}` : navigator.onLine ? '等待天氣資料' : '離線 · 尚無資料';
         }
 
-        function updateWeatherDisplay(weather) {
-            currentWeatherCode = weather.weather_code;
-            updateBackground(currentWeatherCode);
-            const icon = weatherIcons[weather.icon] || '🌡️';
-            document.getElementById('weatherIcon').textContent = icon;
-            document.getElementById('weatherTemp').textContent = `${weather.temp}°`;
-            document.getElementById('weatherCardIcon').textContent = icon;
-            document.getElementById('weatherCardTemp').textContent = `${weather.temp}°C`;
-            document.getElementById('weatherCardDesc').textContent = weather.description;
-            document.getElementById('feelsLike').textContent = `${weather.feels_like}°`;
-            document.getElementById('humidity').textContent = `${weather.humidity}%`;
-            document.getElementById('windSpeed').textContent = `${weather.wind_speed} m/s`;
-            document.getElementById('pressure').textContent = `${weather.pressure} hPa`;
+        function updateBackground({ scene, period }) {
+            const layer = document.getElementById('bg-layer');
+            layer.dataset.period = period;
+            if (layer.dataset.scene === scene) return;
+            layer.dataset.scene = scene;
+            const particles = layer.querySelector('.scene-precipitation');
+            particles.replaceChildren();
+            const count = { rain: 26, snow: 24, storm: 40 }[scene] ?? 0;
+            for (let i = 0; i < count; i++) {
+                const flake = document.createElement('i');
+                flake.className = 'weather-particle';
+                const seconds = scene === 'snow' ? 4 + Math.random() * 3 : 0.65 + Math.random() * 0.5;
+                flake.style.setProperty('--left', Math.random() * 104 + '%');
+                flake.style.setProperty('--duration', seconds + 's');
+                flake.style.setProperty('--delay', -Math.random() * seconds + 's');
+                flake.style.setProperty('--rest', Math.random() * 100 + '%');
+                particles.appendChild(flake);
+            }
+        }
+
+        // Load the station photo while it is visible or used as the clock background.
+        let stationPhoto = null;
+        let loadingPhoto = false;
+        let photoUnavailable = false;
+        const photoMaxAge = 30 * 60000;
+
+        function showStationPhoto() {
+            const dialog = document.getElementById('cameraDialog');
+            const image = document.getElementById('stationImage');
+            const selected = document.getElementById('useStationPhoto').checked;
+            const layer = document.getElementById('bg-layer');
+            const age = stationPhoto ? Date.now() - stationPhoto.publishedAt : Infinity;
+            const fresh = age >= 0 && age <= photoMaxAge && navigator.onLine;
+            const showBackground = selected && fresh;
+            layer.classList.toggle('station-background', showBackground);
+            const shortcut = document.getElementById('sceneShortcutLabel');
+            shortcut.textContent = showBackground ? '中山實景' : '看實景';
+            shortcut.parentElement.title = showBackground
+                ? `環境部中山測站 · ${taipeiWeatherTime.format(stationPhoto.publishedAt)} 發布`
+                : '開啟臺北中山測站實景';
+            if (showBackground) layer.style.setProperty('--station-image', `url("${stationPhoto.url}")`);
+            else layer.style.removeProperty('--station-image');
+            if (!dialog.open) return;
+            image.hidden = !stationPhoto || !navigator.onLine;
+            if (!image.hidden && image.getAttribute('src') !== stationPhoto.url) image.src = stationPhoto.url;
+            let status;
+            if (!navigator.onLine) status = '目前離線，恢復連線後會更新影像。';
+            else if (stationPhoto) {
+                const time = taipeiWeatherTime.format(stationPhoto.publishedAt);
+                status = `環境部發布 ${time}${fresh ? '' : ' · 上次影像'}${photoUnavailable ? ' · 更新暫停' : ''}`;
+            } else status = photoUnavailable ? '目前無法取得測站照片，可開啟下方官方直播。' : '正在讀取測站照片…';
+            document.getElementById('cameraStatus').textContent = status;
+        }
+
+        async function refreshStationPhoto(force = false) {
+            showStationPhoto();
+            const wanted = document.getElementById('cameraDialog').open || document.getElementById('useStationPhoto').checked;
+            if (!wanted || document.hidden || !navigator.onLine || loadingPhoto) return;
+            if (!force && stationPhoto && Date.now() - stationPhoto.checkedAt < 5 * 60000) return;
+            loadingPhoto = true;
+            try {
+                const res = await fetch('/api/taipei-sky', { signal: AbortSignal.timeout(12000) });
+                if (!res.ok) throw new Error('Station unavailable');
+                const { url, publishedAt } = await res.json();
+                if (!Number.isFinite(publishedAt) || !/^https:\/\/airtw\.moenv\.gov\.tw\/AirSitePic\/\d{8}\/012-\d{12}\.jpg$/.test(url)) {
+                    throw new Error('Unknown station image');
+                }
+                if (stationPhoto?.url !== url) {
+                    const nextImage = new Image();
+                    nextImage.src = url;
+                    await nextImage.decode();
+                }
+                stationPhoto = { url, publishedAt, checkedAt: Date.now() };
+                photoUnavailable = false;
+            } catch {
+                photoUnavailable = true;
+            } finally {
+                loadingPhoto = false;
+                showStationPhoto();
+            }
+        }
+
+        function initCamera() {
+            const dialog = document.getElementById('cameraDialog');
+            const setting = document.getElementById('useStationPhoto');
+            setting.checked = localStorage.getItem('station_background') === 'true';
+            setting.addEventListener('change', () => {
+                localStorage.setItem('station_background', String(setting.checked));
+                refreshStationPhoto();
+            });
+            document.querySelectorAll('[data-open-camera]').forEach(button => {
+                button.addEventListener('click', () => {
+                    dialog.showModal();
+                    refreshStationPhoto();
+                    scheduleCarousel();
+                });
+            });
+            dialog.addEventListener('close', scheduleCarousel);
+            window.addEventListener('online', () => refreshStationPhoto(true));
+            window.addEventListener('offline', showStationPhoto);
+            window.addEventListener('offline', updateWeatherDisplay);
+            document.addEventListener('visibilitychange', () => refreshStationPhoto());
+            setInterval(refreshStationPhoto, 5 * 60000);
+            refreshStationPhoto();
         }
 
         // ===== NEWS MODULE =====
@@ -2081,7 +2082,7 @@
         function scheduleCarousel() {
             clearInterval(carouselIntervalId);
             carouselIntervalId = null;
-            if (!carouselPaused && !isSpeaking && !document.hidden) {
+            if (!carouselPaused && !isSpeaking && !document.hidden && !document.getElementById('cameraDialog').open) {
                 carouselIntervalId = setInterval(nextCarouselStep, CONFIG.CARD_INTERVAL);
             }
         }
@@ -2225,49 +2226,6 @@
             }
         }
 
-        // ===== DYNAMIC BACKGROUND LOGIC =====
-        function updateBackground(weatherCode) {
-            const bgLayer = document.getElementById('bg-layer');
-            if (!bgLayer) return;
-
-            const hour = new Date().getHours();
-            const isNight = hour >= 18 || hour < 6;
-
-            const rainy = weatherCode >= 51;
-            const cloudy = [2, 3, 45, 48].includes(weatherCode);
-            const theme = isNight ? 'bg-night' : rainy ? 'bg-rain' : cloudy ? 'bg-cloudy' : 'bg-clear';
-            const scene = theme + (rainy ? '-rain' : '');
-            if (bgLayer.dataset.scene === scene) return;
-
-            bgLayer.dataset.scene = scene;
-            bgLayer.className = theme;
-            bgLayer.replaceChildren();
-            if (isNight) {
-                for (let i = 0; i < 50; i++) {
-                    const star = document.createElement('div');
-                    star.className = 'star';
-                    star.style.width = Math.random() * 2 + 1 + 'px';
-                    star.style.height = star.style.width;
-                    star.style.top = Math.random() * 100 + '%';
-                    star.style.left = Math.random() * 100 + '%';
-                    star.style.animationDelay = Math.random() * 3 + 's';
-                    bgLayer.appendChild(star);
-                }
-            }
-            if (rainy) addRainParticles(bgLayer);
-        }
-
-        function addRainParticles(container) {
-            for (let i = 0; i < 30; i++) {
-                const drop = document.createElement('div');
-                drop.className = 'rain-drop';
-                drop.style.left = Math.random() * 100 + '%';
-                drop.style.animationDuration = Math.random() * 0.5 + 0.5 + 's';
-                drop.style.animationDelay = Math.random() * 2 + 's';
-                container.appendChild(drop);
-            }
-        }
-
         // Re-request wake lock when visibility changes (e.g. switch back from other tab)
         document.addEventListener('visibilitychange', () => {
             scheduleCarousel();
@@ -2284,7 +2242,7 @@
         let lastTap = 0;
         document.addEventListener('touchend', (e) => {
             // Ignore if double tap is on a button or link
-            if (e.target.tagName === 'BUTTON' || e.target.tagName === 'A') return;
+            if (e.target.closest('button, a, dialog')) return;
 
             const currentTime = new Date().getTime();
             const tapLength = currentTime - lastTap;
@@ -2297,7 +2255,7 @@
 
         // Also support double click for desktop testing
         document.addEventListener('dblclick', (e) => {
-            if (e.target.tagName === 'BUTTON' || e.target.tagName === 'A') return;
+            if (e.target.closest('button, a, dialog')) return;
             toggleFullscreen();
         });
 
@@ -2317,6 +2275,7 @@
         // ===== INIT =====
         function init() {
             initTheme();
+            initCamera();
             updateClock();
             initGoogleAuth();
 

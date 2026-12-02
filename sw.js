@@ -1,5 +1,6 @@
-const CACHE_NAME = 'smart-clock-v2.2.1';
+const CACHE_NAME = 'smart-clock-v2.3.0';
 const SHELL_FILES = [
+    '/weather-scene.css', '/assets/taipei-skyline.webp',
     '/index.html', '/manifest.json', '/icon-192.png', '/icon-512.png',
     '/apple-touch-icon.png', '/favicon-32x32.png', '/favicon-16x16.png'
 ];

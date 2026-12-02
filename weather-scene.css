@@ -1,0 +1,126 @@
+/* Taipei's riverfront remains in view as the forecast changes. */
+#bg-layer {
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    background: #415b74;
+    --exposure: 0.84;
+    --saturation: 1;
+    --sky: transparent;
+    --cloud-opacity: 0;
+}
+#bg-layer::before, .scene-sky, .scene-clouds, .scene-precipitation {
+    position: absolute;
+    inset: 0;
+}
+#bg-layer::before {
+    content: "";
+    background: url("assets/taipei-skyline.webp") 57% center / cover no-repeat;
+    filter: saturate(var(--saturation)) brightness(var(--exposure));
+}
+.scene-sky { background: linear-gradient(180deg, var(--sky), transparent 82%); }
+#bg-layer[data-period="day"][data-scene="clear"] .scene-sky {
+    background: radial-gradient(circle at 76% 17%, #fff9cc 0.7%, #ffedbf80 2.4%, transparent 14%);
+}
+#bg-layer[data-scene="partly"] { --cloud-opacity: 0.58; }
+#bg-layer[data-scene="cloudy"] { --saturation: 0.50; --sky: #8899ad; --cloud-opacity: 0.90; }
+#bg-layer[data-scene="rain"], #bg-layer[data-scene="storm"] {
+    --saturation: 0.42; --exposure: 0.68; --sky: #465367; --cloud-opacity: 0.76;
+}
+#bg-layer[data-scene="storm"] { --sky: #282b49; --exposure: 0.52; }
+#bg-layer[data-scene="snow"] { --saturation: 0.34; --sky: #b8c8d9; --cloud-opacity: 0.8; }
+#bg-layer[data-scene="fog"] { --saturation: 0.42; --sky: #bcc9cc; }
+#bg-layer[data-scene="fog"] .scene-precipitation {
+    background: linear-gradient(175deg, transparent 10%, #c3cfd6b3 52%, #bdcbd14d 91%);
+}
+#bg-layer[data-scene="unknown"] { --saturation: 0.44; }
+#bg-layer[data-period="night"] { --exposure: 0.32; --saturation: 0.55; --sky: #0a1736; }
+#bg-layer[data-period="night"][data-scene="clear"] .scene-sky {
+    background: radial-gradient(circle at 74% 20%, #f5efcc 0.85%, #c5d3ea33 1.2%, transparent 6%),
+        linear-gradient(180deg, var(--sky), #202c591a);
+}
+#bg-layer[data-period="night"] .scene-clouds { filter: brightness(0.38); }
+#bg-layer[data-period="night"][data-scene="fog"] .scene-precipitation { opacity: 0.4; }
+.scene-clouds {
+    inset: -3% -12% 30%;
+    opacity: var(--cloud-opacity);
+    background:
+        radial-gradient(ellipse 32% 15% at 20% 26%, #e1e7ede6, transparent 98%),
+        radial-gradient(ellipse 36% 17% at 40% 22%, #c5d0dbe6, transparent 98%),
+        radial-gradient(ellipse 35% 12% at 87% 51%, #edf0f1d9, transparent 98%),
+        radial-gradient(ellipse 40% 16% at 69% 47%, #cad5ddbf, transparent 98%);
+}
+#bg-layer:is([data-scene="cloudy"], [data-scene="partly"], [data-scene="rain"], [data-scene="storm"], [data-scene="snow"]) .scene-clouds {
+    animation: cloud-drift 32s ease-in-out infinite alternate;
+}
+@keyframes cloud-drift { to { transform: translateX(6%); } }
+.weather-particle {
+    position: absolute;
+    left: var(--left);
+    top: -4%;
+    width: 1px;
+    height: 16px;
+    background: #e1efffd9;
+    animation: rain-fall var(--duration) linear var(--delay) infinite;
+}
+@keyframes rain-fall { to { transform: translate(-4vw, 110vh); } }
+[data-scene="snow"] .weather-particle {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    animation-name: snow-fall;
+}
+@keyframes snow-fall { to { transform: translate(5vw, 110vh); } }
+@media (prefers-reduced-motion: reduce) {
+    #bg-layer .scene-clouds, #bg-layer .weather-particle { animation: none !important; }
+    #bg-layer .weather-particle { top: var(--rest); }
+}
+
+/* Keep the date and the live-camera shortcut legible over every sky. */
+.clock-footer .date-display, .clock-footer .weather-widget {
+    color: #fff;
+    background: #13283dcf;
+    border-radius: 1.5rem;
+    padding: 0.26rem 0.75rem;
+}
+.clock-footer .weather-widget {
+    position: relative;
+    z-index: 21;
+    border: 1px solid #ffffff61;
+    min-height: 44px;
+    cursor: pointer;
+    font-family: inherit;
+}
+.weather-widget small { font-size: 0.74rem; }
+#weatherCard .card-header { justify-content: space-between; gap: 0.5rem; align-items: center; }
+#weatherCard .card-source { color: #fff; }
+.weather-observation { color: var(--text-secondary); font-size: 0.75rem; }
+.weather-links {
+    display: flex; align-items: center; justify-content: space-between;
+    flex-wrap: wrap; gap: 0.25rem 0.75rem; margin-top: 0.6rem;
+}
+.weather-links a { color: var(--text-secondary); font-size: 0.75rem; }
+.camera-button, .camera-close {
+    color: inherit; font: inherit; font-size: 0.85rem; cursor: pointer;
+    border: 1px solid currentColor; border-radius: 2rem;
+    background: transparent; min-height: 44px; padding: 0.25rem 0.85rem;
+}
+#cameraDialog {
+    margin: auto; width: min(92vw, 48rem); max-height: 90dvh;
+    padding: clamp(0.85rem, 2vw, 1.25rem); color: #f7faff;
+    background: #172535; border: 1px solid #567087; border-radius: 1rem;
+}
+#cameraDialog::backdrop { background: #071221bc; }
+.camera-heading { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.65rem; }
+.camera-heading h2 { font-size: clamp(1rem, 3vw, 1.25rem); }
+#stationImage { display: block; width: 100%; max-height: 54dvh; object-fit: contain; background: #101923; }
+#stationImage[hidden] { display: none; }
+.photo-caption, .camera-links { display: flex; align-items: center; flex-wrap: wrap; gap: 0 1rem; }
+.photo-caption { justify-content: space-between; padding-block: 0.45rem; font-size: 0.85rem; }
+.photo-caption label, .camera-links a { display: inline-flex; align-items: center; min-height: 44px; }
+.photo-caption label { gap: 0.4rem; cursor: pointer; }
+.camera-links a { color: #bfddff; font-size: 0.85rem; }
+#bg-layer.station-background::before { background-image: var(--station-image); filter: brightness(0.82); }
+.station-background > div { display: none; }
