@@ -5,7 +5,7 @@ import calendar from '../api/calendar.js';
 
 const origin = 'https://ai-smart-clock.vercel.app';
 const host = new URL(origin).host;
-const scope = 'https://www.googleapis.com/auth/calendar.readonly';
+const scope = 'https://www.googleapis.com/auth/calendar.events.owned.readonly';
 const today = '/api/calendar?timeMin=2026-12-16T00%3A00%3A00Z&timeMax=2026-12-16T16%3A00%3A00Z';
 const tokenUrl = 'https://oauth2.googleapis.com/token';
 
@@ -49,7 +49,7 @@ async function startLogin() {
 const previousEnv = Object.fromEntries(['GOOGLE_CALENDAR_CLIENT_SECRET', 'CALENDAR_SESSION_KEY', 'CALENDAR_ORIGIN']
     .map(name => [name, process.env[name]]));
 process.env.GOOGLE_CALENDAR_CLIENT_SECRET = 'test-only';
-process.env.CALENDAR_SESSION_KEY = Buffer.alloc(32, 17).toString('base64url');
+delete process.env.CALENDAR_SESSION_KEY;
 process.env.CALENDAR_ORIGIN = origin;
 test.after(() => {
     for (const [name, value] of Object.entries(previousEnv)) {

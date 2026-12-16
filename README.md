@@ -147,7 +147,7 @@ const CONFIG = {
 ### 啟用 Google 行事曆
 
 1. 在 Google Cloud 啟用 Google Calendar API，使用「網頁應用程式」類型的 OAuth 用戶端，並在授權重新導向 URI 登記 `https://ai-smart-clock.vercel.app/api/calendar?action=callback`。Google OAuth 外部應用程式若處於「測試」狀態，行事曆的更新權杖會在 7 天後到期。
-2. 在 Vercel 專案的 Production 環境設定 `GOOGLE_CALENDAR_CLIENT_SECRET`，以及 `CALENDAR_SESSION_KEY`（在本機安全地產生並填入 32 位元組的 Base64URL 金鑰）。若換用另一個 OAuth 用戶端，同時設定 `GOOGLE_CALENDAR_CLIENT_ID`。若正式網域有變更，設定 `CALENDAR_ORIGIN` 並更新 Google Cloud 的重新導向 URI。
+2. 在 Vercel 專案的 Production 環境設定 `GOOGLE_CALENDAR_CLIENT_SECRET`。若要讓 Cookie 加密金鑰獨立於 OAuth 密鑰輪換，再設定 `CALENDAR_SESSION_KEY`（32 位元組的 Base64URL 金鑰）。若換用另一個 OAuth 用戶端，同時設定 `GOOGLE_CALENDAR_CLIENT_ID`。若正式網域有變更，設定 `CALENDAR_ORIGIN` 並更新 Google Cloud 的重新導向 URI。
 3. 重新部署，從正式網址開啟時鐘，在行事曆卡片連結 Google 一次。Google 的更新權杖保存在加密的 HttpOnly Cookie，行事曆僅同步當日主行事曆的資料。
 
 需要在本機驗證行事曆時，用 Vercel 開發伺服器啟動 API，並使用已登記的本機 OAuth 重新導向 URI。

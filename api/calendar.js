@@ -1,6 +1,6 @@
-const { createHash, createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } = require('node:crypto');
+const { createHash, createCipheriv, createDecipheriv, hkdfSync, randomBytes, timingSafeEqual } = require('node:crypto');
 
-const scope = 'https://www.googleapis.com/auth/calendar.readonly';
+const scope = 'https://www.googleapis.com/auth/calendar.events.owned.readonly';
 const tokenEndpoint = 'https://oauth2.googleapis.com/token';
 const sessionCookie = '__Host-smart-clock-calendar';
 const accessCookie = '__Host-smart-clock-calendar-access';
@@ -9,13 +9,17 @@ const sessionSeconds = 365 * 24 * 60 * 60;
 
 function clockConfig() {
     const origin = new URL(process.env.CALENDAR_ORIGIN || 'https://ai-smart-clock.vercel.app').origin;
+    const clientSecret = process.env.GOOGLE_CALENDAR_CLIENT_SECRET || '';
+    const sessionKey = process.env.CALENDAR_SESSION_KEY
+        ? Buffer.from(process.env.CALENDAR_SESSION_KEY, 'base64url')
+        : Buffer.from(hkdfSync('sha256', clientSecret, origin, 'Smart Clock calendar session', 32));
     return {
         origin,
         redirectUri: new URL('/api/calendar?action=callback', origin).href,
         clientId: process.env.GOOGLE_CALENDAR_CLIENT_ID ||
             '275272258544-2pt4immtafkm66ahncd8b7bcdrj97l9u.apps.googleusercontent.com',
-        clientSecret: process.env.GOOGLE_CALENDAR_CLIENT_SECRET,
-        sessionKey: Buffer.from(process.env.CALENDAR_SESSION_KEY || '', 'base64url')
+        clientSecret,
+        sessionKey
     };
 }
 
