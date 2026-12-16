@@ -1048,10 +1048,6 @@
             NEWS_SOURCES: [
                 { name: '智流 Smart Flow', url: 'https://smart-flow.rd.coach/feed.xml' },
             ],
-            // Google Calendar API
-            GOOGLE_CLIENT_ID: '275272258544-2pt4immtafkm66ahncd8b7bcdrj97l9u.apps.googleusercontent.com',
-            GOOGLE_API_KEY: '', // Optional: for public calendars
-            GOOGLE_SCOPES: 'https://www.googleapis.com/auth/calendar.readonly',
         };
 
         // ===== DATA FRESHNESS TRACKING =====
@@ -1850,28 +1846,30 @@
         }
 
         // ===== GOOGLE CALENDAR MODULE =====
-        let googleTokenClient = null;
-        let calendarSdk = 'idle';
+        const calendarConnectionKey = 'google_calendar_connection';
+        const calendarEventsKey = 'google_calendar_events';
         let calendarSnapshot = null;
         let calendarRequest = null;
+        let calendarLogout = null;
         let calendarMessage = '';
         let calendarDay = '';
+        let calendarNeedsAuth = false;
+        let calendarDisconnected = false;
+        let calendarConfigured = true;
 
-        function calendarToken() {
-            return localStorage.getItem('google_access_token');
-        }
-
-        function calendarTokenValid() {
-            return Number(localStorage.getItem('google_token_expires_at')) > Date.now();
+        function calendarConnection() {
+            const value = localStorage.getItem(calendarConnectionKey);
+            return value === 'logout' ? null : value;
         }
 
         function readCalendarCache() {
-            if (!calendarToken()) return null;
+            const connection = calendarConnection();
+            if (!connection) return null;
             try {
-                const value = JSON.parse(localStorage.getItem('google_calendar_events'));
-                // Earlier versions stored the timestamp separately.
+                const value = JSON.parse(localStorage.getItem(calendarEventsKey));
                 const snapshot = Array.isArray(value) ? { events: value, updated: getLastUpdateTime('calendar') } : value;
-                if (Array.isArray(snapshot?.events) && new Date(snapshot.updated).toDateString() === new Date().toDateString()) {
+                if (Array.isArray(snapshot?.events) && (connection === 'legacy' || snapshot.connection === connection) &&
+                    new Date(snapshot.updated).toDateString() === new Date().toDateString()) {
                     return snapshot;
                 }
             } catch { /* A new successful sync replaces an unreadable cache. */ }
@@ -1881,76 +1879,67 @@
         function clearCalendarData() {
             calendarRequest = null;
             calendarSnapshot = null;
+            calendarNeedsAuth = false;
+            calendarDisconnected = false;
             calendarMessage = '';
-            for (const key of ['google_calendar_events', 'last_update_calendar', 'google_access_token', 'google_token_expires_at']) {
+            for (const key of [calendarEventsKey, 'last_update_calendar', 'google_access_token', 'google_token_expires_at']) {
                 localStorage.removeItem(key);
             }
         }
 
-        function loadCalendarSdk() {
-            if (!navigator.onLine || googleTokenClient || calendarSdk === 'loading') return;
-            calendarSdk = 'loading';
-            const script = document.createElement('script');
-            script.src = 'https://accounts.google.com/gsi/client';
-            script.async = true;
-            function failed() {
-                calendarSdk = 'failed';
-                script.remove();
-                updateCalendarDisplay();
-            }
-            script.onerror = failed;
-            script.onload = () => {
-                if (!window.google?.accounts?.oauth2) return failed();
-                googleTokenClient = window.google.accounts.oauth2.initTokenClient({
-                    client_id: CONFIG.GOOGLE_CLIENT_ID,
-                    scope: CONFIG.GOOGLE_SCOPES,
-                    callback(response) {
-                        if (!response.access_token) {
-                            calendarMessage = '尚未完成 Google 授權';
-                            updateCalendarDisplay();
-                            return;
-                        }
-                        // A new consent flow can select another account.
-                        clearCalendarData();
-                        localStorage.setItem('google_access_token', response.access_token);
-                        localStorage.setItem('google_token_expires_at', String(Date.now() + (Number(response.expires_in) || 3600) * 1000));
-                        fetchCalendarEvents();
-                    },
-                    error_callback() {
-                        calendarMessage = '登入未完成，可再試一次';
-                        updateCalendarDisplay();
-                    }
-                });
-                calendarSdk = 'ready';
-                updateCalendarDisplay();
-            };
-            document.head.append(script);
-        }
-
         function initGoogleAuth() {
             calendarDay = new Date().toDateString();
+            const url = new URL(window.location.href);
+            const result = url.searchParams.get('calendar');
+            if (result === 'connected') {
+                clearCalendarData();
+                localStorage.removeItem(calendarConnectionKey);
+            } else if (!localStorage.getItem(calendarConnectionKey) && localStorage.getItem('google_access_token')) {
+                localStorage.setItem(calendarConnectionKey, 'legacy');
+            }
+            if (result === 'connected' || result === 'failed') {
+                url.searchParams.delete('calendar');
+                window.history.replaceState(null, '', url);
+            }
+            localStorage.removeItem('google_access_token');
+            localStorage.removeItem('google_token_expires_at');
             calendarSnapshot = readCalendarCache();
+            calendarNeedsAuth = calendarConnection() === 'legacy';
+            if (result === 'failed') calendarMessage = 'Google 授權未完成，可再試一次';
             updateCalendarDisplay();
-            loadCalendarSdk();
             fetchCalendarEvents();
         }
 
         function handleCalendarAuth() {
-            if (!navigator.onLine) return;
-            if (googleTokenClient) googleTokenClient.requestAccessToken();
-            else {
-                loadCalendarSdk();
+            if (navigator.onLine && !calendarLogout && calendarConfigured) {
+                window.location.assign('/api/calendar?action=start');
+            }
+        }
+
+        async function finishCalendarLogout() {
+            if (!navigator.onLine || calendarLogout) return;
+            const request = {};
+            calendarLogout = request;
+            try {
+                const res = await fetch('/api/calendar?action=logout', {
+                    method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(15000)
+                });
+                if (!res.ok) throw new Error('calendar sign-out unavailable');
+                if (localStorage.getItem(calendarConnectionKey) === 'logout') localStorage.removeItem(calendarConnectionKey);
+                calendarMessage = '';
+            } catch {
+                calendarMessage = '登出待同步';
+            } finally {
+                calendarLogout = null;
                 updateCalendarDisplay();
             }
         }
 
         function signOutCalendar() {
-            const token = calendarToken();
+            localStorage.setItem(calendarConnectionKey, 'logout');
             clearCalendarData();
             updateCalendarDisplay();
-            if (token && navigator.onLine && window.google?.accounts?.oauth2) {
-                window.google.accounts.oauth2.revoke(token, () => {});
-            }
+            return finishCalendarLogout();
         }
 
         function refreshCalendarMinute(now) {
@@ -1960,56 +1949,56 @@
                 calendarDay = day;
                 calendarSnapshot = null;
                 calendarRequest = null;
-                calendarMessage = '';
                 fetchCalendarEvents();
             }
             updateCalendarDisplay();
         }
 
         async function fetchCalendarEvents() {
-            const token = calendarToken();
-            const now = new Date();
-            const day = now.toDateString();
-            if (!token || !navigator.onLine || !calendarTokenValid()) {
+            const savedConnection = localStorage.getItem(calendarConnectionKey);
+            if (savedConnection === 'logout') return finishCalendarLogout();
+            if (!navigator.onLine || calendarDisconnected) {
                 updateCalendarDisplay();
                 return;
             }
-            if (calendarRequest?.token === token && calendarRequest.day === day) return;
-            const request = { token, day };
+            const now = new Date();
+            const day = now.toDateString();
+            if (calendarRequest?.connection === savedConnection && calendarRequest.day === day) return;
+            const request = { connection: savedConnection, day };
             calendarRequest = request;
-            const current = () => calendarRequest === request && token === calendarToken() && day === new Date().toDateString();
-            calendarMessage = '';
+            const current = () => calendarRequest === request && savedConnection === localStorage.getItem(calendarConnectionKey) &&
+                day === new Date().toDateString();
             updateCalendarDisplay();
             try {
                 const midnight = new Date(now);
                 midnight.setHours(24, 0, 0, 0);
-                const params = new URLSearchParams({
-                    timeMin: now.toISOString(), timeMax: midnight.toISOString(),
-                    singleEvents: 'true', orderBy: 'startTime', maxResults: '5'
+                const params = new URLSearchParams({ timeMin: now.toISOString(), timeMax: midnight.toISOString() });
+                const res = await fetch('/api/calendar?' + params, {
+                    signal: AbortSignal.timeout(16000), cache: 'no-store'
                 });
-                const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events?' + params, {
-                    headers: { Authorization: 'Bearer ' + token }, signal: AbortSignal.timeout(12000),
-                    cache: 'no-store'
-                });
-                if (!current()) return;
-                if (res.status === 401) {
-                    localStorage.setItem('google_token_expires_at', '0');
-                    return;
-                }
-                if (!res.ok) throw new Error('calendar unavailable');
                 const data = await res.json();
                 if (!current()) return;
-                if (!Array.isArray(data.items)) throw new Error('invalid calendar response');
-                const events = data.items.filter(event => event.status !== 'cancelled').map(event => ({
-                    title: event.summary || '(無標題)', location: event.location || '',
-                    startTime: event.start?.dateTime || event.start?.date,
-                    endTime: event.end?.dateTime || event.end?.date, isAllDay: !event.start?.dateTime
-                }));
-                calendarSnapshot = { updated: Date.now(), events };
-                localStorage.setItem('google_calendar_events', JSON.stringify(calendarSnapshot));
+                calendarConfigured = data.error !== 'not_configured';
+                if (res.status === 401) {
+                    calendarDisconnected = true;
+                    calendarNeedsAuth = Boolean(savedConnection) || data.error === 'reauthorize';
+                    if (data.error === 'disconnected' && savedConnection && savedConnection !== 'legacy') {
+                        calendarSnapshot = null;
+                        localStorage.removeItem(calendarEventsKey);
+                    }
+                    return;
+                }
+                if (!res.ok || typeof data.connection !== 'string' || !Array.isArray(data.events)) {
+                    throw new Error('calendar unavailable');
+                }
+                calendarMessage = '';
+                calendarNeedsAuth = false;
+                localStorage.setItem(calendarConnectionKey, data.connection);
+                calendarSnapshot = { connection: data.connection, updated: Date.now(), events: data.events };
+                localStorage.setItem(calendarEventsKey, JSON.stringify(calendarSnapshot));
                 setLastUpdateTime('calendar');
             } catch {
-                if (current()) calendarMessage = '暫時無法同步';
+                if (current()) calendarMessage = calendarConfigured ? '暫時無法同步' : '行事曆登入服務尚未設定';
             } finally {
                 if (calendarRequest === request) {
                     calendarRequest = null;
@@ -2020,26 +2009,29 @@
 
         function updateCalendarDisplay() {
             const now = new Date();
-            const token = calendarToken();
-            const snapshot = token && calendarSnapshot && new Date(calendarSnapshot.updated).toDateString() === now.toDateString()
+            const connection = calendarConnection();
+            const signingOut = localStorage.getItem(calendarConnectionKey) === 'logout';
+            const snapshot = connection && calendarSnapshot && new Date(calendarSnapshot.updated).toDateString() === now.toDateString()
                 ? calendarSnapshot : null;
             const login = document.getElementById('calendarAuthBtn');
-            login.hidden = Boolean(token && calendarTokenValid());
-            login.disabled = !navigator.onLine || calendarSdk === 'loading';
-            login.textContent = calendarSdk === 'failed' ? '重試登入服務' : token ? '重新登入' : '登入 Google';
-            document.getElementById('calendarSignOut').hidden = !token;
+            login.hidden = signingOut || Boolean(connection && !calendarNeedsAuth);
+            login.disabled = !navigator.onLine || !calendarConfigured || Boolean(calendarRequest && !connection);
+            login.textContent = calendarNeedsAuth ? '重新連結 Google' : '登入 Google';
+            document.getElementById('calendarSignOut').hidden = !connection;
             document.getElementById('calendarDate').textContent = (now.getMonth() + 1) + '月' + now.getDate() + '日 行程';
 
             const status = [];
             if (!navigator.onLine) status.push('離線');
-            else if (token && !calendarTokenValid()) status.push('授權已到期，請重新登入');
-            else if (calendarMessage) status.push(calendarMessage);
+            if (signingOut) status.push(calendarLogout ? '正在登出…' : '登出待同步');
+            else if (calendarMessage && navigator.onLine) status.push(calendarMessage);
+            else if (calendarNeedsAuth && navigator.onLine) status.push('請重新連結 Google 行事曆');
             if (snapshot) status.push('最後同步 ' + formatEventTime(snapshot.updated));
             document.getElementById('calendarStatus').textContent = status.join(' · ');
 
             const container = document.getElementById('calendarEvents');
             if (!snapshot) {
-                container.textContent = !token ? '請先登入以查看行程' : calendarRequest ? '正在同步行程…' : '尚未取得今天的行程';
+                container.textContent = calendarRequest ? '正在同步行程…' : connection
+                    ? '尚未取得今天的行程' : '請先登入以查看行程';
                 return;
             }
             const remaining = snapshot.events.filter(event => {
@@ -2322,13 +2314,20 @@
                 fetchWeather();
                 fetchNews();
                 fetchEarthquake();
-                loadCalendarSdk();
                 fetchCalendarEvents();
             });
 
             window.addEventListener('offline', updateCalendarDisplay);
             window.addEventListener('storage', event => {
-                if (event.key === null || ['google_access_token', 'google_calendar_events', 'google_token_expires_at'].includes(event.key)) {
+                if (event.key === null || event.key === calendarConnectionKey) {
+                    calendarRequest = null;
+                    calendarNeedsAuth = calendarConnection() === 'legacy';
+                    calendarDisconnected = false;
+                    calendarMessage = '';
+                    calendarSnapshot = readCalendarCache();
+                    updateCalendarDisplay();
+                    if (localStorage.getItem(calendarConnectionKey) !== 'logout') fetchCalendarEvents();
+                } else if (event.key === calendarEventsKey) {
                     calendarSnapshot = readCalendarCache();
                     updateCalendarDisplay();
                 }
