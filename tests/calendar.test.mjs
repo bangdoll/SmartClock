@@ -9,11 +9,12 @@ const day = new Date(2026, 11, 2, 9).getTime();
 const hour = 3600000;
 const meeting = { title: '課程測試', startTime: new Date(day).toISOString(), endTime: new Date(day + hour).toISOString() };
 
-function browser({ updated = day, online = false, valid = true, events = [meeting], fetch } = {}) {
+function browser({ updated = day, online = false, legacy = false, events = [meeting], fetch } = {}) {
     let now = day;
     const storage = new Map(Object.entries({
-        google_access_token: 'test-only', google_token_expires_at: String(day + (valid ? 2 : -1) * hour),
-        last_update_calendar: String(updated), google_calendar_events: JSON.stringify(events)
+        ...(legacy ? { google_access_token: 'test-only', google_token_expires_at: '0' } : { google_calendar_connection: 'test-session' }),
+        last_update_calendar: String(updated),
+        google_calendar_events: JSON.stringify(legacy ? events : { connection: 'test-session', updated, events })
     }));
     const nodes = new Map();
     const element = () => ({ text: '', get textContent() { return this.text; },
@@ -23,9 +24,10 @@ function browser({ updated = day, online = false, valid = true, events = [meetin
     const sandbox = createContext({
         Date: class extends Date { constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; } },
         localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,String(v)), removeItem: k => storage.delete(k) },
-        window: { addEventListener() {} }, navigator: { onLine: online },
+        window: { location: { href: 'https://ai-smart-clock.vercel.app/' }, history: { replaceState() {} } },
+        navigator: { onLine: online },
         document: { createElement: element, getElementById: get, head: { append() {}, appendChild() {} } },
-        setTimeout() {}, URLSearchParams, AbortSignal, fetch, console: {log() {}, error() {}},
+        setTimeout() {}, URL, URLSearchParams, AbortSignal, fetch, console: {log() {}, error() {}},
         getLastUpdateTime: () => Number(storage.get('last_update_calendar') || 0),
         setLastUpdateTime: () => storage.set('last_update_calendar', String(now))
     });
@@ -36,7 +38,8 @@ function browser({ updated = day, online = false, valid = true, events = [meetin
 }
 
 test('offline startup restores same-day legacy events without the Google SDK', () => {
-    const app = browser(); app.run('initGoogleAuth()');
+    const app = browser({legacy:true}); app.run('initGoogleAuth()');
+    assert.equal(app.storage.has('google_access_token'), false);
     assert.match(app.display(), /課程測試/);
     assert.match(app.display(), /離線/);
 });
@@ -76,29 +79,30 @@ test('a temporary network failure keeps the last successful list and time', asyn
 test('reconnecting fetches the primary calendar once and renders its new events', async () => {
     let calls=0, finish;
     const app=browser({fetch:url=>{
-        calls++;assert.match(url,/calendars\/primary\/events/);
-        const query=new URL(url).searchParams;
+        calls++;assert.match(url,/^\/api\/calendar\?/);
+        const query=new URL(url, 'https://ai-smart-clock.vercel.app').searchParams;
         assert.equal(new Date(query.get('timeMax')).getTime(), new Date(2026,11,3).getTime());
         return new Promise(resolve=>{finish=resolve;});
     }});
     app.run('initGoogleAuth()');app.sandbox.navigator.onLine=true;
     const first=app.run('fetchCalendarEvents()'); await app.run('fetchCalendarEvents()');
-    finish({ok:true,json:async()=>({items:[{summary:'同步後的課程',start:{dateTime:meeting.startTime},end:{dateTime:meeting.endTime}}]})});
+    finish({ok:true,json:async()=>({connection:'test-session',events:[{...meeting, title:'同步後的課程'}]})});
     await first;
     assert.equal(calls,1);assert.match(app.display(),/同步後的課程/);assert.doesNotMatch(app.display(),/課程測試/);
 });
-test('expired or rejected access requests re-login and preserves today’s snapshot', async () => {
-    const app=browser({fetch:async()=>({status:401,ok:false})});app.run('initGoogleAuth()');
+test('a revoked Google grant prompts reconnect and preserves today’s snapshot', async () => {
+    const app=browser({fetch:async()=>({status:401,ok:false,json:async()=>({error:'reauthorize'})})});app.run('initGoogleAuth()');
     app.sandbox.navigator.onLine=true;await app.run('fetchCalendarEvents()');
-    assert.match(app.display(),/授權已到期/);assert.match(app.display(),/課程測試/);
-    assert.equal(app.get('calendarAuthBtn').textContent,'重新登入');
+    assert.match(app.display(),/請重新連結 Google 行事曆/);assert.match(app.display(),/課程測試/);
+    assert.equal(app.get('calendarAuthBtn').textContent,'重新連結 Google');
 });
 test('signing out clears events and an old request cannot restore them', async () => {
     let finish;
-    const app=browser({fetch:()=>new Promise(resolve=>{finish=resolve;})});
+    const app=browser({fetch:(url, options)=>options.method === 'POST'
+        ? Promise.resolve({ok:true}) : new Promise(resolve=>{finish=resolve;})});
     app.run('initGoogleAuth()');app.sandbox.navigator.onLine=true;
-    const pending=app.run('fetchCalendarEvents()');app.run('signOutCalendar()');
-    finish({ok:true,json:async()=>({items:[]})});await pending;
+    const pending=app.run('fetchCalendarEvents()');await app.run('signOutCalendar()');
+    finish({ok:true,json:async()=>({connection:'test-session',events:[]})});await pending;
     assert.equal(app.storage.has('google_calendar_events'), false);
     assert.equal(app.storage.has('google_access_token'), false);
     assert.match(app.display(),/請先登入/);

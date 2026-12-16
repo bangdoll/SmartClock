@@ -39,7 +39,7 @@
 - OAuth 2.0 安全登入
 - 自動顯示今日行程
 - 支援登入/登出切換
-- **記住登入狀態**：重新整理頁面後自動保持登入
+- **記住登入狀態**：首次連結 Google 後，智慧時鐘會自動續期並在重新開啟時同步行程
 - 完整的錯誤處理與狀態顯示
 
 ### 📱 響應式設計
@@ -138,12 +138,19 @@ npx http-server -p 8080
 const CONFIG = {
     WEATHER_API_KEY: 'your-openweathermap-api-key',
     CWA_API_KEY: 'your-cwa-api-key',
-    GOOGLE_CLIENT_ID: 'your-google-client-id',
     LAT: 25.0330,  // 緯度
     LON: 121.5654, // 經度
     CARD_INTERVAL: 10000, // 卡片切換間隔（毫秒）
 };
 ```
+
+### 啟用 Google 行事曆
+
+1. 在 Google Cloud 啟用 Google Calendar API，使用「網頁應用程式」類型的 OAuth 用戶端，並在授權重新導向 URI 登記 `https://ai-smart-clock.vercel.app/api/calendar?action=callback`。Google OAuth 外部應用程式若處於「測試」狀態，行事曆的更新權杖會在 7 天後到期。
+2. 在 Vercel 專案的 Production 環境設定 `GOOGLE_CALENDAR_CLIENT_SECRET`，以及 `CALENDAR_SESSION_KEY`（在本機安全地產生並填入 32 位元組的 Base64URL 金鑰）。若換用另一個 OAuth 用戶端，同時設定 `GOOGLE_CALENDAR_CLIENT_ID`。若正式網域有變更，設定 `CALENDAR_ORIGIN` 並更新 Google Cloud 的重新導向 URI。
+3. 重新部署，從正式網址開啟時鐘，在行事曆卡片連結 Google 一次。Google 的更新權杖保存在加密的 HttpOnly Cookie，行事曆僅同步當日主行事曆的資料。
+
+需要在本機驗證行事曆時，用 Vercel 開發伺服器啟動 API，並使用已登記的本機 OAuth 重新導向 URI。
 
 ## 📱 響應式設計
 
